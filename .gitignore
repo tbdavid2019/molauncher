@@ -1,0 +1,35 @@
+.gradle/
+.idea/
+**/build/
+local.properties
+*.iml
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+
+# Local credentials, signing material and generated packages
+.env
+.env.*
+*.jks
+*.keystore
+*.pem
+*.p12
+*.apk
+*.aab
+*.epub
+*.log
+
+# Device backups / proprietary packages / private research do not belong here
+*.img
+*.bin
+*.dump
+*.db
+*.sqlite*
+*.zip
+*.7z
+backups/
+downloads/
+prepared/
+research/
+screenshots/

@@ -1,0 +1,32 @@
+<!-- molauncher contributors: added or modified for the reading dashboard, 2026-12-03. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <string name="app_name">Reading Desk</string>
+    <string name="search_by_name">Search apps…</string>
+    <string name="settings">Settings</string>
+    <string name="refresh">Refresh</string>
+    <string name="layout">Layout</string>
+    <string name="manage_apps">Manage Apps</string>
+    <string name="all_apps">All Apps</string>
+    <string name="home_apps">Home</string>
+    <string name="columns">Columns</string>
+    <string name="rows_per_page">Rows per page</string>
+    <string name="show_borders">Card Borders</string>
+    <string name="grayscale_icons">Grayscale Icons</string>
+    <string name="sort_order">Sort Order</string>
+    <string name="sort_custom">Custom Order</string>
+    <string name="sort_name">Alphabetical (A–Z)</string>
+    <string name="system_settings">Android Settings</string>
+    <string name="default_launcher">Default Home App</string>
+    <string name="pin_to_top">Move to Top</string>
+    <string name="move_up">Move Earlier</string>
+    <string name="move_down">Move Later</string>
+    <string name="hide_app">Hide from Home</string>
+    <string name="show_app">Show on Home</string>
+    <string name="app_info">App Info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="close">Close</string>
+    <string name="reset_defaults">Reset Defaults</string>
+    <string name="no_apps_found">No matching apps</string>
+    <string name="home_overlay_service_label">NoLauncher Home Button Redirect</string>
+    <string name="home_overlay_service_desc">Redirects the top-left Home button on BooksPad to return to NoLauncher.</string>
+</resources>

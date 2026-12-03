@@ -1,0 +1,21 @@
+molauncher
+
+Based on NoLauncher by Saranomy and the E-Ink edition by huthief.
+Original LICENSE copyright notice: Copyright 2020 Saranomy.
+Upstream README also credits: 2023 Saranomy.
+
+Original project: https://github.com/Saranomy/NoLauncher
+E-Ink adaptation: https://github.com/huthief/NoLauncher
+Snapshot base: b096120ac81521245d03026a2b354dca82f2cea0
+
+Reading-dashboard additions and modifications by molauncher contributors, 2026.
+Additions include agenda, weather, widget hosting and dashboard layout.
+Modified files carry change notices. Existing upstream attribution is retained.
+Distributed under the Apache License, Version 2.0; see LICENSE.
+
+The Gradle Wrapper is from Gradle and is distributed under Apache License 2.0.
+Weather data: Open-Meteo; city search data: GeoNames via Open-Meteo.
+See docs/THIRD_PARTY.md for service attribution and dependency information.
+
+Product and company names identify compatibility only and remain the property
+of their respective owners. No official affiliation or endorsement is implied.

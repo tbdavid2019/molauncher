@@ -1,0 +1,19 @@
+// Modified for molauncher, 2026-12-03. SPDX-License-Identifier: Apache-2.0
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    plugins {
+        id 'com.android.application' version '8.4.2' apply false
+        id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "molauncher"
+include 'app'
