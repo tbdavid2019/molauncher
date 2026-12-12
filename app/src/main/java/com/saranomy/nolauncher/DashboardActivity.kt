@@ -1,21 +1,17 @@
 // molauncher contributors: added or modified for the reading dashboard, 2026-12-03. SPDX-License-Identifier: Apache-2.0
 package com.saranomy.nolauncher
 
-import android.Manifest
 import android.app.Activity
-import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.*
-import android.content.pm.PackageManager
-import android.database.ContentObserver
-import android.net.Uri
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.*
-import android.provider.CalendarContract
-import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +28,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -44,62 +39,82 @@ import java.util.Locale
 
 data class DeskApp(val packageName: String, val label: String, val icon: android.graphics.Bitmap)
 
+private object InkTheme {
+    val Ink = Color(0xFF111111)
+    val Muted = Color(0xFF555555)
+    val CardBorder = Color(0xFFAAAAAA)
+    val Divider = Color(0xFFDCDCDC)
+    val HeaderRule = Color(0xFF222222)
+    val Radius = 10.dp
+}
+
 class DashboardActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var moon: MoonWidget
+    private lateinit var deskWidget: DeskWidget
     private val prefs by lazy { getSharedPreferences("dashboard", MODE_PRIVATE) }
-    private var snapshot by mutableStateOf(AgendaSnapshot())
-    private var permission by mutableStateOf(false)
     private var now by mutableStateOf(ZonedDateTime.now())
     private var apps by mutableStateOf(emptyList<DeskApp>())
     private var widgetId by mutableIntStateOf(-1)
-    private var chooseCalendars by mutableStateOf(false)
+    private var pendingProvider by mutableStateOf<ComponentName?>(null)
     private var chooseApps by mutableStateOf(false)
-    private var selectedCalendars by mutableStateOf<Set<String>?>(null)
+    private var chooseWidget by mutableStateOf(false)
     private var favorites by mutableStateOf(emptyList<String>())
-    private var loading by mutableStateOf(false)
-    private var status by mutableStateOf("")
     private var weatherRefresh by mutableIntStateOf(0)
-    private var readJob: Job? = null
+    private var widgetRefresh by mutableIntStateOf(0)
+    private var batteryPct by mutableIntStateOf(-1)
+    private var batteryCharging by mutableStateOf(false)
+    private var wifiConnected by mutableStateOf(false)
     private var clockJob: Job? = null
-    private var observerRegistered = false
-    private var lastReadDay: LocalDate? = null
-    private val defaultFavorites = listOf(MoonWidget.PACKAGE, "com.google.android.calendar", "com.moan.momoeinkreader", "com.google.android.keep", "com.android.vending", "com.android.settings")
-    private val permissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permission = granted
-        if (granted) { registerCalendarObserver(); reloadAgenda() }
-        else { snapshot = AgendaSnapshot(); message("未授權行事曆，其他桌面功能仍可使用。") }
+    private val defaultFavorites = listOf("org.koreader.launcher", "com.bilingify.readest", "com.moan.momoeinkreader", "com.android.settings")
+
+    private val systemReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_BATTERY_CHANGED -> updateBattery(intent)
+                else -> now = ZonedDateTime.now()
+            }
+        }
     }
-    private val calendarObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) { reloadAgenda(debounce = true) }
-    }
-    private val timeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) { now = ZonedDateTime.now(); reloadAgenda() }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { updateWifi() }
+        override fun onLost(network: Network) = runOnUiThread { updateWifi() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = runOnUiThread { updateWifi() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        moon = MoonWidget(this)
-        if (savedInstanceState == null) moon.cancel()
-        selectedCalendars = if (prefs.contains("calendars")) prefs.getStringSet("calendars", emptySet())?.toSet() else null
-        favorites = prefs.getString("favorites", null)?.split("|") ?: defaultFavorites
+        deskWidget = DeskWidget(this)
+        if (savedInstanceState == null) {
+            deskWidget.cancel()
+            deskWidget.ensureDefault()
+        }
+        widgetId = if (deskWidget.valid()) deskWidget.id else -1
+        favorites = prefs.getString("favorites", null)?.split("|")?.filter { it.isNotBlank() } ?: defaultFavorites
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { chooseCalendars = false; chooseApps = false }
+            override fun handleOnBackPressed() { chooseApps = false; chooseWidget = false }
         })
         setContent { NoLauncherTheme { Desk() } }
     }
 
     override fun onStart() {
         super.onStart()
-        try { moon.host.startListening() } catch (_: Exception) { status = "閱讀小工具暫時無法連線，請重新整理。" }
+        runCatching { deskWidget.host.startListening() }
         val filter = IntentFilter().apply {
-            addAction(Intent.ACTION_TIME_CHANGED); addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        ContextCompat.registerReceiver(this, timeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val sticky = ContextCompat.registerReceiver(this, systemReceiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        updateBattery(sticky)
+        updateWifi()
+        runCatching {
+            getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback)
+        }
         clockJob = scope.launch {
             while (isActive) {
                 now = ZonedDateTime.now()
-                if (lastReadDay != now.toLocalDate()) reloadAgenda()
                 delay(60_000 - System.currentTimeMillis() % 60_000)
             }
         }
@@ -108,11 +123,9 @@ class DashboardActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         now = ZonedDateTime.now()
-        permission = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
-        if (permission) registerCalendarObserver() else snapshot = AgendaSnapshot()
-        reloadAgenda()
-        widgetId = if (moon.valid()) moon.id else -1
-        refreshWidget()
+        refreshDeviceStatus()
+        if (!deskWidget.valid()) deskWidget.ensureDefault()
+        widgetId = if (deskWidget.valid()) deskWidget.id else -1
         scope.launch {
             apps = withContext(Dispatchers.IO) {
                 packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
@@ -124,41 +137,34 @@ class DashboardActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); chooseApps = false; chooseCalendars = false }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); chooseApps = false; chooseWidget = false }
     override fun onStop() {
-        clockJob?.cancel(); readJob?.cancel()
-        loading = false
-        if (observerRegistered) { contentResolver.unregisterContentObserver(calendarObserver); observerRegistered = false }
-        unregisterReceiver(timeReceiver)
-        runCatching { moon.host.stopListening() }
+        clockJob?.cancel()
+        runCatching { unregisterReceiver(systemReceiver) }
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
+        runCatching { deskWidget.host.stopListening() }
         super.onStop()
     }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
-    private fun registerCalendarObserver() {
-        if (!observerRegistered && permission) {
-            contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, calendarObserver)
-            observerRegistered = true
-        }
+    private fun refreshDeviceStatus() {
+        updateBattery(registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+        updateWifi()
     }
-    private fun reloadAgenda(debounce: Boolean = false) {
-        if (!permission) return
-        readJob?.cancel()
-        val selection = selectedCalendars
-        val day = LocalDate.now()
-        val zone = ZoneId.systemDefault()
-        readJob = scope.launch {
-            if (debounce) delay(450)
-            loading = true
-            try {
-                val result = withContext(Dispatchers.IO) { AgendaRepository(contentResolver).read(selection, day, zone) }
-                snapshot = result
-                lastReadDay = day
-            } catch (e: CancellationException) { throw e }
-            catch (_: SecurityException) { permission = false; snapshot = AgendaSnapshot() }
-            catch (_: Exception) { snapshot = snapshot.copy(error = "行事曆暫時無法讀取，請重新整理。") }
-            finally { loading = false }
-        }
+
+    private fun updateBattery(intent: Intent?) {
+        if (intent == null) return
+        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        if (level >= 0 && scale > 0) batteryPct = (level * 100) / scale
+        val status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+        batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL
+    }
+
+    private fun updateWifi() {
+        val cm = getSystemService(ConnectivityManager::class.java) ?: return
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        wifiConnected = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
     }
 
     private fun message(text: String) { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
@@ -167,216 +173,313 @@ class DashboardActivity : ComponentActivity() {
         if (intent == null) { message("尚未安裝這個應用程式。"); return }
         try { startActivity(intent) } catch (_: Exception) { message("暫時無法開啟應用程式。") }
     }
-    private fun openCalendar() {
-        if (packageManager.getLaunchIntentForPackage("com.google.android.calendar") != null) openApp("com.google.android.calendar")
-        else try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.calendar"))) }
-        catch (_: Exception) { message("請先從 Play 商店安裝 Google 日曆並完成同步。") }
-    }
-    private fun openEvent(event: AgendaEvent) {
+
+    private fun bindWidget(info: AppWidgetProviderInfo) {
+        chooseWidget = false
+        pendingProvider = info.provider
         try {
-            startActivity(Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.id)).apply {
-                putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.begin)
-                putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.end)
-            })
-        } catch (_: Exception) { openCalendar() }
+            deskWidget.allocate()
+            if (deskWidget.bindAllowed(info.provider)) configureWidget(info.provider)
+            else startActivityForResult(deskWidget.bindIntent(info.provider), 701)
+        } catch (_: Exception) {
+            deskWidget.cancel()
+            pendingProvider = null
+            message("無法加入桌面小工具，請稍後重試。")
+        }
     }
-    private fun addWidget() {
-        if (!moon.available()) { message("請先安裝並開啟靜讀天下專業版。"); return }
-        try {
-            moon.allocate()
-            if (moon.bindAllowed()) configureWidget() else startActivityForResult(moon.bindIntent(), 701)
-        } catch (_: Exception) { moon.cancel(); message("無法加入閱讀小工具，請稍後重試。") }
-    }
-    private fun configureWidget() {
-        val info = moon.manager.getAppWidgetInfo(moon.pending)
-        if (info?.provider != MoonWidget.PROVIDER) { moon.cancel(); return }
+
+    private fun configureWidget(expectedProvider: ComponentName?) {
+        val info = deskWidget.manager.getAppWidgetInfo(deskWidget.pending)
+        if (info == null || (expectedProvider != null && info.provider != expectedProvider)) {
+            deskWidget.cancel()
+            pendingProvider = null
+            return
+        }
         if (info.configure == null) finishWidget()
-        else try { moon.host.startAppWidgetConfigureActivityForResult(this, moon.pending, 0, 702, null) }
-        catch (_: Exception) { moon.cancel(); message("無法開啟靜讀天下的小工具設定。") }
+        else try { deskWidget.host.startAppWidgetConfigureActivityForResult(this, deskWidget.pending, 0, 702, null) }
+        catch (_: Exception) {
+            deskWidget.cancel()
+            pendingProvider = null
+            message("無法開啟這個小工具的設定頁面。")
+        }
     }
-    private fun finishWidget() { moon.accept(); widgetId = moon.id; refreshWidget() }
+
+    private fun finishWidget() {
+        deskWidget.accept()
+        pendingProvider = null
+        widgetId = deskWidget.id
+        widgetRefresh++
+    }
+
     @Deprecated("Activity result bridge for provider-owned widget configuration")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode !in setOf(701, 702)) return
-        if (resultCode != Activity.RESULT_OK) { moon.cancel(); return }
-        try { if (requestCode == 701) configureWidget() else finishWidget() }
-        catch (_: Exception) { moon.cancel(); message("小工具尚未完成設定，可重新加入。") }
-    }
-    private fun refreshWidget() {
-        status = ""
-        try { moon.refresh() } catch (_: Exception) { status = "進度未更新時，請先開啟靜讀天下再返回。" }
+        if (resultCode != Activity.RESULT_OK) {
+            deskWidget.cancel()
+            pendingProvider = null
+            return
+        }
+        try { if (requestCode == 701) configureWidget(pendingProvider) else finishWidget() }
+        catch (_: Exception) {
+            deskWidget.cancel()
+            pendingProvider = null
+            message("小工具尚未完成設定，可重新選擇。")
+        }
     }
 
     @Composable private fun Desk() {
         Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("閱讀桌面", fontSize = 19.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-                    Action("重新整理") { now = ZonedDateTime.now(); reloadAgenda(); refreshWidget(); weatherRefresh++ }
-                    Action("全部 App") { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) }
-                }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TopHeader()
+                HorizontalDivider(thickness = 1.dp, color = InkTheme.HeaderRule)
+                Spacer(Modifier.height(14.dp))
+                Column(
+                    Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     Hero()
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AgendaCard(Modifier.weight(1f).heightIn(min = 360.dp))
-                        ReadingCard(Modifier.weight(1f).heightIn(min = 360.dp))
-                    }
+                    WidgetCard()
                     FavoritesCard()
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                 }
             }
         }
-        if (chooseCalendars) CalendarPicker()
         if (chooseApps) AppPicker()
+        if (chooseWidget) WidgetPicker()
+    }
+
+    @Composable private fun TopHeader() {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("閱讀桌面", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = InkTheme.Ink)
+                val bat = if (batteryPct >= 0) "${if (batteryCharging) "充電中 " else "電量 "}$batteryPct%" else ""
+                val net = if (wifiConnected) "Wi-Fi 已連線" else "無 Wi-Fi"
+                val statusLine = listOf(bat, net).filter { it.isNotEmpty() }.joinToString(" · ")
+                if (statusLine.isNotEmpty()) {
+                    Text(statusLine, fontSize = 12.sp, color = InkTheme.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            HeaderAction("重新整理") { now = ZonedDateTime.now(); refreshDeviceStatus(); weatherRefresh++; widgetRefresh++ }
+            Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(14.dp).background(InkTheme.Divider))
+            HeaderAction("全部 App") { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) }
+        }
     }
 
     @Composable private fun Hero() {
-        Box(Modifier.fillMaxWidth().height(88.dp).border(Dp.Hairline, Color(0xFFCCCCCC), RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(now.format(DateTimeFormatter.ofPattern("M月d日　EEEE", Locale.TAIWAN)), fontSize = 15.sp)
-                    Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), fontFamily = FontFamily.SansSerif, fontSize = 38.sp, fontWeight = FontWeight.Light, lineHeight = 40.sp)
-                }
-                Box(Modifier.width(0.5.dp).height(60.dp).background(Color(0xFFDDDDDD)))
-                WeatherPanel(now, weatherRefresh, Modifier.weight(1f).padding(start = 16.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .border(0.8.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
+                .clip(RoundedCornerShape(InkTheme.Radius))
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(now.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.TAIWAN)), fontSize = 13.sp, color = InkTheme.Muted)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    now.format(DateTimeFormatter.ofPattern("HH:mm")),
+                    fontFamily = FontFamily.SansSerif,
+                    fontSize = 40.sp,
+                    fontWeight = FontWeight.Light,
+                    lineHeight = 44.sp,
+                    color = InkTheme.Ink
+                )
             }
+            Box(Modifier.padding(horizontal = 14.dp).width(0.8.dp).height(64.dp).background(InkTheme.Divider))
+            WeatherPanel(now, weatherRefresh, Modifier.weight(1f))
         }
     }
 
-    @Composable private fun Card(title: String, subtitle: String, action: @Composable RowScope.() -> Unit, modifier: Modifier = Modifier, actionsBelow: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-        Column(modifier.fillMaxWidth().border(Dp.Hairline, Color(0xFFCCCCCC), RoundedCornerShape(12.dp)).padding(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 21.sp, fontWeight = FontWeight.SemiBold)
-                    if (subtitle.isNotEmpty()) Text(subtitle, fontSize = 12.sp, color = Color.DarkGray)
-                }
-                if (!actionsBelow) action()
+    @Composable private fun WidgetCard() {
+        val info = remember(widgetId, widgetRefresh) { deskWidget.info() }
+        val subtitle = info?.let { "${deskWidget.appLabel(it)} · ${deskWidget.widgetLabel(it)}" } ?: "未選擇小工具"
+        SectionCard("繼續閱讀", subtitle, {
+            if (widgetId < 0 || info == null) {
+                SectionAction("選擇小工具") { chooseWidget = true }
+            } else {
+                SectionAction("更換") { chooseWidget = true }
+                Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(12.dp).background(InkTheme.Divider))
+                SectionAction("移除") { deskWidget.remove(userInitiated = true); widgetId = -1 }
             }
-            if (actionsBelow) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = action)
-            Spacer(Modifier.height(8.dp))
-            content()
-        }
-    }
-
-    @Composable private fun AgendaCard(modifier: Modifier = Modifier) {
-        val events = AgendaRules.upcoming(snapshot.events, now.toInstant().toEpochMilli())
-        val selectedCount = snapshot.calendars.count { selectedCalendars?.contains(it.id.toString()) ?: it.google }
-        val label = if (loading) "正在讀取裝置行事曆…" else if (snapshot.checkedAt > 0) "本機資料 · ${Instant.ofEpochMilli(snapshot.checkedAt).atZone(now.zone).format(DateTimeFormatter.ofPattern("HH:mm"))} 讀取" else "Google 行事曆"
-        Card("今日行程", label, {
-            if (permission) Action("選擇") { chooseCalendars = true }
-            Action("日曆") { openCalendar() }
-        }, modifier = modifier, actionsBelow = true) {
-            when {
-                !permission -> {
-                    Text("允許讀取行事曆，即可在首頁查看今天的安排。", fontSize = 16.sp)
-                    Row {
-                        Action("允許讀取") { permissionRequest.launch(Manifest.permission.READ_CALENDAR) }
-                        Action("權限設定") { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
-                    }
+        }) {
+            if (widgetId < 0 || info == null) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text("可將 Readest 閱讀進度或任意系統小工具固定於此。", fontSize = 15.sp, color = InkTheme.Ink)
+                    Spacer(Modifier.height(4.dp))
+                    Text("點擊右上「選擇小工具」即可綁定。", fontSize = 13.sp, color = InkTheme.Muted)
                 }
-                snapshot.error != null -> Text(snapshot.error!!, fontSize = 16.sp)
-                loading && snapshot.checkedAt == 0L -> Text("正在讀取…", fontSize = 16.sp)
-                snapshot.calendars.isEmpty() -> {
-                    Text("尚未找到已同步的行事曆。", fontSize = 17.sp)
-                    Text("請開啟 Google 日曆，確認帳號與同步設定。", fontSize = 14.sp, color = Color.DarkGray)
-                }
-                selectedCount == 0 -> Text("請選擇要顯示的行事曆。", fontSize = 17.sp)
-                events.isEmpty() -> Text(if (snapshot.events.isEmpty()) "今天沒有已同步的行程。" else "今天的行程已結束。", fontSize = 18.sp)
-                else -> {
-                    events.take(3).forEach { event ->
-                        Row(Modifier.fillMaxWidth().clickable { openEvent(event) }.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
-                            val started = !event.allDay && event.begin <= now.toInstant().toEpochMilli()
-                            Text(if (event.allDay) "全天" else Instant.ofEpochMilli(event.begin).atZone(now.zone).format(DateTimeFormatter.ofPattern("HH:mm")), fontSize = 17.sp, modifier = Modifier.width(60.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text((if (started) "進行中 · " else "") + event.title, fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                if (event.location.isNotBlank()) Text(event.location, fontSize = 13.sp, maxLines = 1, color = Color.DarkGray, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    if (events.size > 3) Text("另有 ${events.size - 3} 筆 · 開啟日曆查看", fontSize = 13.sp)
-                }
-            }
-        }
-    }
-
-    @Composable private fun ReadingCard(modifier: Modifier = Modifier) {
-        Card("繼續閱讀", "靜讀天下專業版", {
-            Action(if (widgetId < 0) "開啟" else "設定") { if (widgetId < 0) openApp(MoonWidget.PACKAGE) else addWidget() }
-        }, modifier = modifier) {
-            if (widgetId < 0) {
-                Text("把最近閱讀的書，留在首頁。", fontSize = 18.sp)
-                Text("加入書架後可顯示封面、書名與進度；請選「最近閱讀」。", fontSize = 14.sp, color = Color.DarkGray)
-                Action("加入閱讀書架") { addWidget() }
-            } else key(widgetId) {
+            } else key(widgetId, widgetRefresh) {
                 AndroidView(factory = {
-                    moon.view().apply {
+                    deskWidget.view().apply {
                         setPadding(0, 0, 0, 0)
                         addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-                            if (right-left != oldRight-oldLeft || bottom-top != oldBottom-oldTop) {
+                            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
                                 val density = resources.displayMetrics.density
-                                val w = ((right-left)/density).toInt().coerceAtLeast(1)
-                                val h = ((bottom-top)/density).toInt().coerceAtLeast(1)
+                                val w = ((right - left) / density).toInt().coerceAtLeast(1)
+                                val h = ((bottom - top) / density).toInt().coerceAtLeast(1)
                                 updateAppWidgetSize(null, w, h, w, h)
                             }
                         }
                     }
-                }, modifier = Modifier.fillMaxWidth().height(224.dp))
-                if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
+                }, modifier = Modifier.fillMaxWidth().height(176.dp))
             }
+        }
+    }
+
+    @Composable private fun SectionCard(
+        title: String,
+        subtitle: String,
+        actions: @Composable RowScope.() -> Unit,
+        modifier: Modifier = Modifier,
+        content: @Composable ColumnScope.() -> Unit
+    ) {
+        Column(
+            modifier
+                .fillMaxWidth()
+                .border(0.8.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
+                .clip(RoundedCornerShape(InkTheme.Radius))
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
+            ) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkTheme.Ink)
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            " · $subtitle",
+                            fontSize = 12.sp,
+                            color = InkTheme.Muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
+                }
+                actions()
+            }
+            HorizontalDivider(thickness = 0.8.dp, color = InkTheme.Divider)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), content = content)
         }
     }
 
     @Composable private fun FavoritesCard() {
         val chosen = favorites.mapNotNull { pkg -> apps.find { it.packageName == pkg } }.take(6)
-        Card("我的 APP", "", { Action("編輯") { chooseApps = true } }) {
-            chosen.chunked(3).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { app ->
-                        Column(Modifier.weight(1f).clickable { openApp(app.packageName) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Image(app.icon.asImageBitmap(), contentDescription = null, modifier = Modifier.size(47.5.dp), colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }))
-                            Spacer(Modifier.height(5.dp))
-                            Text(app.label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SectionCard("常用應用", if (chosen.isEmpty()) "尚未選取" else "${chosen.size} 個", {
+            SectionAction("編輯") { chooseApps = true }
+        }) {
+            if (chosen.isEmpty()) {
+                Text("點擊右上「編輯」加入常用閱讀器與工具。", fontSize = 14.sp, color = InkTheme.Muted)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    chosen.chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            row.forEach { app ->
+                                Column(
+                                    Modifier.weight(1f).clickable { openApp(app.packageName) }.padding(vertical = 6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Image(
+                                        app.icon.asImageBitmap(),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(48.dp),
+                                        colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(app.label, fontSize = 14.sp, color = InkTheme.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                    repeat(3-row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
     }
 
-    @Composable private fun Action(label: String, action: () -> Unit) {
-        TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) { Text(label, fontSize = 15.sp, color = Color.Black) }
+    @Composable private fun HeaderAction(label: String, action: () -> Unit) {
+        TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
+        }
     }
-    @Composable private fun CalendarPicker() {
-        var chosen by remember { mutableStateOf(selectedCalendars ?: snapshot.calendars.filter { it.google }.map { it.id.toString() }.toSet()) }
-        AlertDialog(onDismissRequest = { chooseCalendars = false }, title = { Text("顯示哪些行事曆") },
-            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                if (snapshot.calendars.isEmpty()) Text("請先在 Google 日曆完成同步。")
-                snapshot.calendars.forEach { cal ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = cal.id.toString() in chosen, onCheckedChange = { yes -> chosen = if (yes) chosen + cal.id.toString() else chosen - cal.id.toString() })
-                        Text(cal.name + if (cal.google) " · Google" else "", fontSize = 16.sp)
+
+    @Composable private fun SectionAction(label: String, action: () -> Unit) {
+        TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
+        }
+    }
+
+    @Composable private fun AppPicker() {
+        val installedPkgs = remember(apps) { apps.map { it.packageName }.toSet() }
+        var chosen by remember(favorites, installedPkgs) { mutableStateOf(favorites.filter { it in installedPkgs }) }
+        AlertDialog(
+            onDismissRequest = { chooseApps = false },
+            containerColor = Color.White,
+            titleContentColor = InkTheme.Ink,
+            textContentColor = InkTheme.Ink,
+            title = { Text("常用應用（最多六個）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                    apps.forEach { app ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable {
+                                if (app.packageName in chosen) chosen = chosen - app.packageName
+                                else if (chosen.size < 6) chosen = chosen + app.packageName
+                                else message("請先取消一個 App，再加入新的。")
+                            }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = app.packageName in chosen,
+                                onCheckedChange = { yes ->
+                                    if (!yes) chosen = chosen - app.packageName
+                                    else if (chosen.size < 6) chosen = chosen + app.packageName
+                                    else message("請先取消一個 App，再加入新的。")
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = InkTheme.Ink, checkmarkColor = Color.White)
+                            )
+                            Text(app.label, fontSize = 16.sp, color = InkTheme.Ink)
+                        }
                     }
                 }
-            } }, confirmButton = { Action("儲存") {
-                selectedCalendars = chosen.toSet(); prefs.edit().putStringSet("calendars", chosen.toSet()).apply()
-                chooseCalendars = false; reloadAgenda()
-            } }, dismissButton = { Action("取消") { chooseCalendars = false } })
+            },
+            confirmButton = {
+                SectionAction("儲存") {
+                    favorites = chosen
+                    prefs.edit().putString("favorites", chosen.joinToString("|")).apply()
+                    chooseApps = false
+                }
+            },
+            dismissButton = { SectionAction("取消") { chooseApps = false } }
+        )
     }
-    @Composable private fun AppPicker() {
-        var chosen by remember { mutableStateOf(favorites) }
-        AlertDialog(onDismissRequest = { chooseApps = false }, title = { Text("我的 APP（最多六個）") },
-            text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                apps.forEach { app -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = app.packageName in chosen, onCheckedChange = { yes ->
-                        if (!yes) chosen = chosen - app.packageName
-                        else if (chosen.size < 6) chosen = chosen + app.packageName
-                        else message("請先取消一個 App，再加入新的。")
-                    })
-                    Text(app.label, fontSize = 16.sp)
-                } }
-            } }, confirmButton = { Action("儲存") { favorites = chosen; prefs.edit().putString("favorites", chosen.joinToString("|")).apply(); chooseApps = false } },
-            dismissButton = { Action("取消") { chooseApps = false } })
+
+    @Composable private fun WidgetPicker() {
+        val providers = remember { deskWidget.providers() }
+        AlertDialog(
+            onDismissRequest = { chooseWidget = false },
+            containerColor = Color.White,
+            titleContentColor = InkTheme.Ink,
+            textContentColor = InkTheme.Ink,
+            title = { Text("選擇桌面小工具", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
+                    if (providers.isEmpty()) Text("目前沒有可用的桌面小工具。", fontSize = 16.sp, color = InkTheme.Muted)
+                    providers.forEachIndexed { idx, info ->
+                        if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = InkTheme.Divider)
+                        Column(Modifier.fillMaxWidth().clickable { bindWidget(info) }.padding(vertical = 12.dp)) {
+                            Text(deskWidget.appLabel(info), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
+                            Text(deskWidget.widgetLabel(info), fontSize = 13.sp, color = InkTheme.Muted)
+                        }
+                    }
+                }
+            },
+            confirmButton = { SectionAction("關閉") { chooseWidget = false } }
+        )
     }
 }
