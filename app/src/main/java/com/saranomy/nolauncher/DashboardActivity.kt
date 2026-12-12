@@ -40,11 +40,11 @@ import java.util.Locale
 data class DeskApp(val packageName: String, val label: String, val icon: android.graphics.Bitmap)
 
 private object InkTheme {
-    val Ink = Color(0xFF111111)
-    val Muted = Color(0xFF555555)
-    val CardBorder = Color(0xFFAAAAAA)
-    val Divider = Color(0xFFDCDCDC)
-    val HeaderRule = Color(0xFF222222)
+    val Ink = Color.Black
+    val SubInk = Color(0xFF1A1A1A)
+    val CardBorder = Color.Black
+    val Divider = Color(0xFF222222)
+    val HeaderRule = Color.Black
     val Radius = 10.dp
 }
 
@@ -232,7 +232,7 @@ class DashboardActivity : ComponentActivity() {
         Surface(color = Color.White, modifier = Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
                 TopHeader()
-                HorizontalDivider(thickness = 1.dp, color = InkTheme.HeaderRule)
+                HorizontalDivider(thickness = 2.dp, color = InkTheme.HeaderRule)
                 Spacer(Modifier.height(14.dp))
                 Column(
                     Modifier.weight(1f).verticalScroll(rememberScrollState()),
@@ -251,20 +251,23 @@ class DashboardActivity : ComponentActivity() {
 
     @Composable private fun TopHeader() {
         Row(
-            Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("閱讀桌面", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = InkTheme.Ink)
-                val bat = if (batteryPct >= 0) "${if (batteryCharging) "充電中 " else "電量 "}$batteryPct%" else ""
-                val net = if (wifiConnected) "Wi-Fi 已連線" else "無 Wi-Fi"
-                val statusLine = listOf(bat, net).filter { it.isNotEmpty() }.joinToString(" · ")
-                if (statusLine.isNotEmpty()) {
-                    Text(statusLine, fontSize = 12.sp, color = InkTheme.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+            val bat = if (batteryPct >= 0) "${if (batteryCharging) "充電中 " else "電量 "}$batteryPct%" else ""
+            val net = if (wifiConnected) "Wi-Fi 已連線" else "無 Wi-Fi"
+            val statusLine = listOf(bat, net).filter { it.isNotEmpty() }.joinToString(" · ")
+            Text(
+                statusLine,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = InkTheme.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
             HeaderAction("重新整理") { now = ZonedDateTime.now(); refreshDeviceStatus(); weatherRefresh++; widgetRefresh++ }
-            Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(14.dp).background(InkTheme.Divider))
+            Box(Modifier.padding(horizontal = 2.dp).width(1.5.dp).height(14.dp).background(InkTheme.Divider))
             HeaderAction("全部 App") { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) }
         }
     }
@@ -273,24 +276,29 @@ class DashboardActivity : ComponentActivity() {
         Row(
             Modifier
                 .fillMaxWidth()
-                .border(0.8.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
+                .border(1.5.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
                 .clip(RoundedCornerShape(InkTheme.Radius))
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-                Text(now.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.TAIWAN)), fontSize = 13.sp, color = InkTheme.Muted)
+                Text(
+                    now.format(DateTimeFormatter.ofPattern("M月d日 · EEEE", Locale.TAIWAN)),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = InkTheme.SubInk
+                )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     now.format(DateTimeFormatter.ofPattern("HH:mm")),
                     fontFamily = FontFamily.SansSerif,
-                    fontSize = 40.sp,
-                    fontWeight = FontWeight.Light,
-                    lineHeight = 44.sp,
+                    fontSize = 42.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 46.sp,
                     color = InkTheme.Ink
                 )
             }
-            Box(Modifier.padding(horizontal = 14.dp).width(0.8.dp).height(64.dp).background(InkTheme.Divider))
+            Box(Modifier.padding(horizontal = 14.dp).width(1.5.dp).height(68.dp).background(InkTheme.Divider))
             WeatherPanel(now, weatherRefresh, Modifier.weight(1f))
         }
     }
@@ -303,15 +311,15 @@ class DashboardActivity : ComponentActivity() {
                 SectionAction("選擇小工具") { chooseWidget = true }
             } else {
                 SectionAction("更換") { chooseWidget = true }
-                Box(Modifier.padding(horizontal = 2.dp).width(0.8.dp).height(12.dp).background(InkTheme.Divider))
+                Box(Modifier.padding(horizontal = 2.dp).width(1.5.dp).height(12.dp).background(InkTheme.Divider))
                 SectionAction("移除") { deskWidget.remove(userInitiated = true); widgetId = -1 }
             }
         }) {
             if (widgetId < 0 || info == null) {
                 Column(Modifier.padding(vertical = 8.dp)) {
-                    Text("可將 Readest 閱讀進度或任意系統小工具固定於此。", fontSize = 15.sp, color = InkTheme.Ink)
+                    Text("可將 Readest 閱讀進度或任意系統小工具固定於此。", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
                     Spacer(Modifier.height(4.dp))
-                    Text("點擊右上「選擇小工具」即可綁定。", fontSize = 13.sp, color = InkTheme.Muted)
+                    Text("點擊右上「選擇小工具」即可綁定。", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkTheme.SubInk)
                 }
             } else key(widgetId, widgetRefresh) {
                 AndroidView(factory = {
@@ -341,7 +349,7 @@ class DashboardActivity : ComponentActivity() {
         Column(
             modifier
                 .fillMaxWidth()
-                .border(0.8.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
+                .border(1.5.dp, InkTheme.CardBorder, RoundedCornerShape(InkTheme.Radius))
                 .clip(RoundedCornerShape(InkTheme.Radius))
         ) {
             Row(
@@ -349,12 +357,13 @@ class DashboardActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp)
             ) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = InkTheme.Ink)
+                    Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = InkTheme.Ink)
                     if (subtitle.isNotEmpty()) {
                         Text(
                             " · $subtitle",
-                            fontSize = 12.sp,
-                            color = InkTheme.Muted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = InkTheme.SubInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -363,7 +372,7 @@ class DashboardActivity : ComponentActivity() {
                 }
                 actions()
             }
-            HorizontalDivider(thickness = 0.8.dp, color = InkTheme.Divider)
+            HorizontalDivider(thickness = 1.dp, color = InkTheme.Divider)
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), content = content)
         }
     }
@@ -374,7 +383,7 @@ class DashboardActivity : ComponentActivity() {
             SectionAction("編輯") { chooseApps = true }
         }) {
             if (chosen.isEmpty()) {
-                Text("點擊右上「編輯」加入常用閱讀器與工具。", fontSize = 14.sp, color = InkTheme.Muted)
+                Text("點擊右上「編輯」加入常用閱讀器與工具。", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkTheme.SubInk)
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     chosen.chunked(3).forEach { row ->
@@ -391,7 +400,7 @@ class DashboardActivity : ComponentActivity() {
                                         colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
                                     )
                                     Spacer(Modifier.height(6.dp))
-                                    Text(app.label, fontSize = 14.sp, color = InkTheme.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(app.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = InkTheme.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
@@ -404,13 +413,13 @@ class DashboardActivity : ComponentActivity() {
 
     @Composable private fun HeaderAction(label: String, action: () -> Unit) {
         TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = InkTheme.Ink)
         }
     }
 
     @Composable private fun SectionAction(label: String, action: () -> Unit) {
         TextButton(onClick = action, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
-            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = InkTheme.Ink)
         }
     }
 
@@ -422,7 +431,7 @@ class DashboardActivity : ComponentActivity() {
             containerColor = Color.White,
             titleContentColor = InkTheme.Ink,
             textContentColor = InkTheme.Ink,
-            title = { Text("常用應用（最多六個）", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            title = { Text("常用應用（最多六個）", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
                     apps.forEach { app ->
@@ -441,9 +450,9 @@ class DashboardActivity : ComponentActivity() {
                                     else if (chosen.size < 6) chosen = chosen + app.packageName
                                     else message("請先取消一個 App，再加入新的。")
                                 },
-                                colors = CheckboxDefaults.colors(checkedColor = InkTheme.Ink, checkmarkColor = Color.White)
+                                colors = CheckboxDefaults.colors(checkedColor = InkTheme.Ink, uncheckedColor = InkTheme.Ink, checkmarkColor = Color.White)
                             )
-                            Text(app.label, fontSize = 16.sp, color = InkTheme.Ink)
+                            Text(app.label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
                         }
                     }
                 }
@@ -466,15 +475,15 @@ class DashboardActivity : ComponentActivity() {
             containerColor = Color.White,
             titleContentColor = InkTheme.Ink,
             textContentColor = InkTheme.Ink,
-            title = { Text("選擇桌面小工具", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+            title = { Text("選擇桌面小工具", fontSize = 18.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState())) {
-                    if (providers.isEmpty()) Text("目前沒有可用的桌面小工具。", fontSize = 16.sp, color = InkTheme.Muted)
+                    if (providers.isEmpty()) Text("目前沒有可用的桌面小工具。", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = InkTheme.SubInk)
                     providers.forEachIndexed { idx, info ->
-                        if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = InkTheme.Divider)
+                        if (idx > 0) HorizontalDivider(thickness = 1.dp, color = InkTheme.Divider)
                         Column(Modifier.fillMaxWidth().clickable { bindWidget(info) }.padding(vertical = 12.dp)) {
-                            Text(deskWidget.appLabel(info), fontSize = 17.sp, fontWeight = FontWeight.Medium, color = InkTheme.Ink)
-                            Text(deskWidget.widgetLabel(info), fontSize = 13.sp, color = InkTheme.Muted)
+                            Text(deskWidget.appLabel(info), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = InkTheme.Ink)
+                            Text(deskWidget.widgetLabel(info), fontSize = 14.sp, fontWeight = FontWeight.Medium, color = InkTheme.SubInk)
                         }
                     }
                 }

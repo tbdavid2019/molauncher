@@ -66,16 +66,16 @@ fun WeatherPanel(now: ZonedDateTime, refreshToken: Int, modifier: Modifier = Mod
     }
     val today = data?.takeIf { WeatherRules.usable(it, city, time) }
     Column(modifier, verticalArrangement = Arrangement.Center) {
-        Text(city.name + " ▾", fontSize = 13.sp, color = Color(0xFF555555), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Text(city.name + " ▾", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A), maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.fillMaxWidth().clickable { choosing = true }.semantics { contentDescription = "設定天氣城市：${city.name}" })
         if (today != null) {
             val kind = WeatherRules.kind(today.code)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 2.dp)) {
-                WeatherIcon(kind, Modifier.size(30.dp))
-                Text("${today.temp.roundToInt()}°C", fontSize = 26.sp, fontWeight = FontWeight.Light, color = Color(0xFF111111))
-                Text(kind.label, fontSize = 14.sp, color = Color(0xFF111111), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                WeatherIcon(kind, Modifier.size(32.dp))
+                Text("${today.temp.roundToInt()}°C", fontSize = 27.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                Text(kind.label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             }
-        } else Text(if (loading) "讀取天氣…" else "天氣暫無資料", fontSize = 18.sp, color = Color(0xFF111111), modifier = Modifier.padding(vertical = 4.dp))
+        } else Text(if (loading) "讀取天氣…" else "天氣暫無資料", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Color.Black, modifier = Modifier.padding(vertical = 4.dp))
         val stale = today != null && (failed || time - today.fetchedAt >= WeatherRules.CACHE_MS)
         val updated = today?.let { Instant.ofEpochMilli(it.fetchedAt).atZone(now.zone).format(DateTimeFormatter.ofPattern("HH:mm")) }
         val range = today?.let { "${it.low.roundToInt()}–${it.high.roundToInt()}°" }
@@ -86,8 +86,8 @@ fun WeatherPanel(now: ZonedDateTime, refreshToken: Int, modifier: Modifier = Mod
             else -> "現在天氣"
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("$label · ", fontSize = 11.sp, color = Color(0xFF555555), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text("Open-Meteo", fontSize = 11.sp, color = Color(0xFF555555), maxLines = 1,
+            Text("$label · ", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text("Open-Meteo", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color(0xFF1A1A1A), maxLines = 1,
                 modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://open-meteo.com/"))) } })
         }
     }
@@ -142,7 +142,7 @@ private fun WeatherCityPicker(repository: WeatherRepository, selected: WeatherCi
 private fun WeatherIcon(kind: WeatherKind, modifier: Modifier = Modifier) {
     Canvas(modifier.semantics { contentDescription = kind.label }) {
         val s = size.minDimension
-        val stroke = s * .045f
+        val stroke = s * .075f
         fun point(x: Float, y: Float) = Offset(x * s, y * s)
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(Color.Black, point(x1,y1), point(x2,y2), stroke, StrokeCap.Round)
         fun sun(cx: Float, cy: Float, r: Float) {
