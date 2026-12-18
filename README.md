@@ -61,6 +61,10 @@ momoBOOK 原廠系統沒有開放一般 Android 的「開發人員選項／USB �
 - **動態讀取序號與槽位**：腳本會自動從連線實機讀取 `SERIAL`（`adb devices -l`）與 `SLOT`（`getprop ro.boot.slot_suffix`），絕對不可寫死 `_a` 或 `_b`。
 - **先完整備份再刷寫**：必須先在 Maskrom 載入 RAM-only 修補版 `rk356x_spl_loader_patched.bin`（不可寫入 U-Boot），讀出完整 `boot_a` / `boot_b` 等關鍵分區並驗證 `"ANDROID!"` 檔頭與 SHA-256 備份後，才可修補與刷回 `boot`。
 - **刷回必驗 SHA-256 & 卡機救援**：寫回 `boot` 後必先 `read-partition` 讀回比對 SHA-256 相符才可 `reboot`；若 USB 卡在 Loader 無回應，指引人類長按實體電源鍵約 15～20 秒強制重啟。
+- **同時只能啟用一個桌面（HOME）App**：momoBOOK 的系統不認「預設桌面」設定（`cmd package set-home-activity` 回 Success 但無效）。若已裝 Olauncher 等其他桌面再裝 molauncher，兩個帶 `CATEGORY_DEFAULT` 的 HOME 會讓 HOME 解析到 `ResolverActivity`，選單顯示不出來、系統每 0.1 秒重試，最後 system_server 在 `RootWindowContainer.allResumedActivitiesIdle` NPE 軟重啟（彩色機 V05 實測）。安裝 molauncher 前先在**同一個** adb shell 指令裡停用其他桌面，再確認 `cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME` 解析到 `local.momobook.dashboard/...`，才按 Home：
+  ```sh
+  adb shell 'pm disable-user --user 0 app.olauncher; pm enable local.momobook.dashboard; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1'
+  ```
 
 > 完整改機原理、macOS 編譯環境安裝（`adb`、`rkdeveloptool`）、Dropbox OAuth2 與字型／待機日曆圖設定請見：**[momobook/README.md](momobook/README.md)**
 
