@@ -5,6 +5,11 @@ All notable changes to `tbdavid2019/molauncher` will be documented in this file.
 
 ## 2026-12-19
 
+### Changed
+- **專案整體衍生授權切換為 `GNU AGPL-3.0-or-later`（`LICENSE`、`LICENSE-APACHE`、`NOTICE`、`README.md`、`docs/THIRD_PARTY.md`）**：
+  - 將根目錄 `LICENSE` 更新為 GNU Affero General Public License v3.0 全文（供整體衍生作品使用，並於區網無線傳書網頁頁尾標註 AGPL-3.0 原始碼聲明）。
+  - 依 Apache-2.0 第 4 條完整保留原 [LICENSE-APACHE](LICENSE-APACHE)、上游 `Copyright 2020 Saranomy`／`momobook-tune` 歸屬及 [NOTICE](NOTICE) 聲明，並於 [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) 明列三款隨附字型維持 `SIL OFL 1.1`、測試依賴 `JUnit 4` 採 `EPL-1.0`（不進發布 APK）。
+
 ### Added & Improved
 - **整合 `ilshang2/momobook-tune`（Apache 2.0）並建立黑白版／彩色版雙模式自動偵測與詢問機制**：
   - **黑白／彩色面板辨識與防呆（`DevicePanelProfile.kt`、`momobook/scripts/_common.sh`、`AGENTS.md`）**：
@@ -24,6 +29,11 @@ All notable changes to `tbdavid2019/molauncher` will be documented in this file.
     - 驗證黑白／彩色與未知裝置偵測規則、`EinkAppRow` 編解碼、`EpubMaker` 結構與 XML 跳脫、Kaleido 3 R3 零黑位上浮與零彩偏特性，以及 HA 警示解析。
 
 ## 2026-12-17
+
+### Changed
+- **專案整體衍生授權切換為 `GNU AGPL-3.0-or-later`（`LICENSE`、`LICENSE-APACHE`、`NOTICE`、`README.md`、`docs/THIRD_PARTY.md`）**：
+  - 將根目錄 `LICENSE` 更新為 GNU Affero General Public License v3.0 全文（供整體衍生作品使用，並於區網無線傳書網頁頁尾標註 AGPL-3.0 原始碼聲明）。
+  - 依 Apache-2.0 第 4 條完整保留原 [LICENSE-APACHE](LICENSE-APACHE)、上游 `Copyright 2020 Saranomy`／`momobook-tune` 歸屬及 [NOTICE](NOTICE) 聲明，並於 [docs/THIRD_PARTY.md](docs/THIRD_PARTY.md) 明列三款隨附字型維持 `SIL OFL 1.1`、測試依賴 `JUnit 4` 採 `EPL-1.0`（不進發布 APK）。
 
 ### Added & Improved
 - **E-Ink 實機字級下限、字體選擇器與設計規範文件（`docs/EINK_DESIGN.md`、`AGENTS.md`、`Theme.kt`、`HomeTheme.kt`）**：

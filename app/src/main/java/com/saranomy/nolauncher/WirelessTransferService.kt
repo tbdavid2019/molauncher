@@ -371,7 +371,8 @@ class WirelessTransferService : Service() {
             "<textarea name=t rows=6 style='width:100%;font-size:18px' placeholder='貼上文章或筆記，會變成一本 EPUB 電子書（第一行當書名）'></textarea>" +
             "<p><button style='font-size:20px'>存到閱讀器</button>（驗證碼用上面那一格）</p></form>" +
             "<p>儲存路徑：<b>${escapeHtml(booksDir.absolutePath)}</b>（單次上限 512 MB）</p>" +
-            listSection
+            listSection +
+            "<hr><p style='font-size:14px'>molauncher · GNU AGPL-3.0-or-later（原始碼與授權見專案倉庫）</p>"
         sendHttp(out, 200, html)
     }
 

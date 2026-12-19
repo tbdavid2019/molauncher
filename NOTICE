@@ -13,7 +13,9 @@ Additions include agenda, weather, widget hosting, dashboard layout, and
 E-Ink tuning, wireless book transfer, key remapping, Home Assistant reporting,
 and moedict conversion adapted from ilshang2/momobook-tune (Apache License 2.0).
 Modified files carry change notices. Existing upstream attribution is retained.
-Distributed under the Apache License, Version 2.0; see LICENSE.
+The combined derivative work as a whole is distributed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later); see LICENSE.
+Upstream Apache-2.0 components retain their original Apache License 2.0 terms and Copyright 2020 Saranomy notices; see LICENSE-APACHE.
+Bundled font files (JetBrains Mono, jf open 粉圓, 芫荽 Iansui) remain under SIL Open Font License 1.1 and are not relicensed under AGPL-3.0.
 
 The Gradle Wrapper is from Gradle and is distributed under Apache License 2.0.
 Weather data: Open-Meteo; city search data: GeoNames via Open-Meteo.

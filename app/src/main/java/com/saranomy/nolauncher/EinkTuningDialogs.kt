@@ -1,4 +1,4 @@
-// molauncher contributors: added E-Ink tuning, wireless transfer, HA & mono/color prompt dialogs, 2026-12-19. SPDX-License-Identifier: Apache-2.0
+// molauncher contributors: added E-Ink tuning, wireless transfer, HA & mono/color prompt dialogs, 2026-12-19. SPDX-License-Identifier: AGPL-3.0-or-later
 package com.saranomy.nolauncher
 
 import android.content.Context

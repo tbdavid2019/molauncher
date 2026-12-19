@@ -1,4 +1,4 @@
-// molauncher contributors: unit tests for monochrome vs color panel detection, 2026-12-19. SPDX-License-Identifier: Apache-2.0
+// molauncher contributors: unit tests for monochrome vs color panel detection, 2026-12-19. SPDX-License-Identifier: AGPL-3.0-or-later
 package com.saranomy.nolauncher
 
 import org.junit.Assert.assertEquals

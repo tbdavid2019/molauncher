@@ -182,4 +182,6 @@ molauncher/
 - [momoBOOK 開放式改機標準手冊](momobook/README.md) ｜ [電子紙設計與字型最佳實踐](docs/EINK_DESIGN.md)
 - [一般設定說明](docs/SETUP.md) ｜ [測試方式與限制](docs/TESTING.md) ｜ [隱私與權限](docs/PRIVACY.md) ｜ [公開內容範圍](docs/PUBLICATION.md)
 - [CHANGELOG.md](CHANGELOG.md)
-- 程式碼採 [Apache License 2.0](LICENSE)。完整保留上游原作者著作權與變更標記，詳見 [NOTICE](NOTICE) 與 [第三方來源](docs/THIRD_PARTY.md)。
+- 整體衍生作品採 **[GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later）](LICENSE)** 授權散布。
+- 上游程式碼（`Saranomy/NoLauncher`、`huthief/NoLauncher`、`victorsue0891/molauncher`、`ilshang2/momobook-tune`）依 **[Apache License 2.0](LICENSE-APACHE)** 完整保留原作者著作權與變更標記，詳見 [NOTICE](NOTICE)。
+- 隨附開源字型（`JetBrains Mono`、`jf open 粉圓 2.1`、`芫荽 Iansui`）維持 **SIL OFL 1.1** 授權（不併入 AGPL-3.0），測試依賴 `JUnit 4` 採 EPL-1.0（僅限測試，不進發行包），詳見 [第三方來源](docs/THIRD_PARTY.md)。
