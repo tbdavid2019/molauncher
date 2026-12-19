@@ -84,6 +84,89 @@ detect_slot() {
   log_info "當前開機槽位 SLOT=$SLOT（目標分區 $BOOT_PART）"
 }
 
+# Detect Monochrome (EPD108 A03) vs Color (ME0701-C-N A06 / Kaleido 3).
+# If auto-detection cannot determine the panel type, prompt the user interactively.
+detect_panel_type() {
+  if [ -n "${MOMO_PANEL_TYPE:-}" ]; then
+    case "${MOMO_PANEL_TYPE}" in
+      monochrome|mono) PANEL_TYPE="monochrome" ;;
+      color|kaleido3) PANEL_TYPE="color" ;;
+      *) die "無效的 MOMO_PANEL_TYPE='${MOMO_PANEL_TYPE}'（僅支援 monochrome 或 color）" ;;
+    esac
+    export PANEL_TYPE
+    log_info "使用指定面板類型 PANEL_TYPE=$PANEL_TYPE"
+    return 0
+  fi
+
+  local has_rkcfa color_sat fota model waveform
+  has_rkcfa="$(adb_s shell 'if [ -f /vendor/lib64/librkcfa.so ] || [ -f /vendor/lib/librkcfa.so ]; then echo 1; else echo 0; fi' | tr -d '\r\n')"
+  color_sat="$(adb_s shell 'getprop persist.sys.mogu.color_saturation' | tr -d '\r\n')"
+  fota="$(adb_s shell 'getprop ro.fota.version' | tr -d '\r\n')"
+  model="$(adb_s shell 'getprop ro.product.model' | tr -d '\r\n')"
+  waveform="$(adb_s shell 'cat /sys/devices/platform/ebc-dev/waveform_version 2>/dev/null || true' | tr -d '\r\n')"
+
+  local combined
+  combined="$(printf '%s %s %s' "$model" "$fota" "$waveform" | tr '[:upper:]' '[:lower:]')"
+  if [ "$has_rkcfa" = "1" ] || [ -n "$color_sat" ] || printf '%s' "$combined" | grep -qE 'me0701-c|_a06_|ec070kc1|kaleido|color'; then
+    PANEL_TYPE="color"
+    export PANEL_TYPE
+    log_info "自動偵測為【彩色版 momoBOOK】(fota=$fota, waveform=$waveform)"
+    return 0
+  fi
+
+  if printf '%s' "$combined" | grep -qE '_a03_|ed070'; then
+    PANEL_TYPE="monochrome"
+    export PANEL_TYPE
+    log_info "自動偵測為【黑白版 momoBOOK】(fota=$fota, waveform=$waveform)"
+    return 0
+  fi
+
+  if [ -t 0 ]; then
+    echo "" >&2
+    echo "======================================================================" >&2
+    echo "無法自動判定這台裝置是「黑白版」還是「彩色版」(model=$model, fota=$fota)" >&2
+    echo "  1) 黑白版 momoBOOK (EPD108 A03)" >&2
+    echo "  2) 彩色版 momoBOOK (ME0701-C-N A06 / Kaleido 3)" >&2
+    printf "請選擇 [1/2]: " >&2
+    local ans
+    read -r ans
+    case "$ans" in
+      1) PANEL_TYPE="monochrome" ;;
+      2) PANEL_TYPE="color" ;;
+      *) die "未選擇有效的面板類型，已中止。" ;;
+    esac
+    export PANEL_TYPE
+    log_info "使用者確認面板類型：PANEL_TYPE=$PANEL_TYPE"
+  else
+    die "無法自動區分黑白版或彩色版（model=$model, fota=$fota），請設定 MOMO_PANEL_TYPE=monochrome 或 MOMO_PANEL_TYPE=color 後重試。"
+  fi
+}
+
+# Check firmware version gates (V02 lacks ADB in MMI; >V06 lacks public verification).
+detect_firmware_guard() {
+  local fota ver_num
+  fota="$(adb_s shell 'getprop ro.fota.version' | tr -d '\r\n')"
+  log_info "目前韌體版本：${fota:-未知}"
+  if printf '%s' "$fota" | grep -qiE '_V0?2($|_)'; then
+    die "偵測到 V02 韌體：V02 工程模式不開 ADB，請先透過原廠 OTA 更新至 V05 後再進行改機。"
+  fi
+  ver_num="$(printf '%s' "$fota" | sed -nE 's/.*_V0*([0-9]+).*/\1/p')"
+  if [ -n "$ver_num" ] && [ "$ver_num" -gt 6 ]; then
+    log_warn "偵測到高於 V06 的韌體 ($fota)，尚無公開實測紀錄！建議先備份並確認分區表。"
+    if [ -t 0 ]; then
+      printf "確定仍要繼續嗎？[y/N]: " >&2
+      local yn
+      read -r yn
+      case "$yn" in
+        y|Y|yes|YES) ;;
+        *) die "已依安全護欄中止。" ;;
+      esac
+    else
+      die "非互動模式下遇到高於 V06 之未知韌體 ($fota)，為防變磚已中止。"
+    fi
+  fi
+}
+
 wait_for_rk_mode() {
   local expected="$1"
   local timeout="${2:-30}"

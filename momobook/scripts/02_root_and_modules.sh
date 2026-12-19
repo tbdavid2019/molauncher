@@ -12,7 +12,7 @@ require_cmd rkdeveloptool
 require_cmd shasum
 require_cmd python3
 
-SPL_PATCHED="$DOWNLOADS_DIR/rk356x_spl_loader_patched.bin"
+SPL_PATCHED="${MOMO_CUSTOM_LOADER:-$DOWNLOADS_DIR/rk356x_spl_loader_patched.bin}"
 MAGISK_FILES="$DOWNLOADS_DIR/magisk_files"
 WEBVIEW_APK="$DOWNLOADS_DIR/arm64_SystemWebView.apk"
 [ -s "$SPL_PATCHED" ] || die "找不到 $SPL_PATCHED，請先執行 ./momobook/scripts/00_download_assets.sh"
@@ -21,6 +21,12 @@ WEBVIEW_APK="$DOWNLOADS_DIR/arm64_SystemWebView.apk"
 
 require_adb_device
 detect_slot
+detect_panel_type
+detect_firmware_guard
+
+if [ "$PANEL_TYPE" = "color" ] && [ -z "${MOMO_CUSTOM_LOADER:-}" ]; then
+  log_warn "彩色版 momoBOOK (A06)：使用通用 RAM-only SPL Loader（只載入記憶體不寫入 eMMC）；若 Loader 不相容，請改用 LZ-cpu326/momobook-open 的 A06 loader 並設定 MOMO_CUSTOM_LOADER。"
+fi
 
 BACKUP_DIR="${MOMO_BACKUP_DIR:-$BACKUPS_DIR/latest}"
 [ -d "$BACKUP_DIR" ] || die "找不到備份目錄（請先執行 01_backup_device.sh 或指定 MOMO_BACKUP_DIR）。"
@@ -45,6 +51,28 @@ VERIFY_BOOT="$BACKUP_DIR/${BOOT_PART}_verify.img"
 adb_s pull /data/local/tmp/magisk_patch/new-boot.img "$PATCHED_BOOT"
 verify_android_boot_magic "$PATCHED_BOOT"
 EXPECTED_SHA="$(shasum -a 256 "$PATCHED_BOOT" | awk '{print $1}')"
+
+if [ "${MOMO_AUTO_CONFIRM:-0}" != "1" ]; then
+  echo "" >&2
+  echo "======================================================================" >&2
+  echo "準備寫入 eMMC（請確認以下刷寫資訊）：" >&2
+  echo "  面板類型   : $PANEL_TYPE" >&2
+  echo "  目標分區   : $BOOT_PART (slot=$SLOT)" >&2
+  echo "  修補映像   : $PATCHED_BOOT" >&2
+  echo "  映像 SHA256: $EXPECTED_SHA" >&2
+  echo "  原廠備份   : $RAW_BOOT" >&2
+  echo "======================================================================" >&2
+  if [ -t 0 ]; then
+    printf "確認寫入 ${BOOT_PART}？[y/N]: " >&2
+    read -r confirm_flash
+    case "$confirm_flash" in
+      y|Y|yes|YES) ;;
+      *) die "使用者取消刷寫。" ;;
+    esac
+  else
+    die "非互動模式下寫入 eMMC 需明確設定 MOMO_AUTO_CONFIRM=1。"
+  fi
+fi
 
 log_info "進入 Maskrom 刷寫 $BOOT_PART 並讀回驗證 SHA-256..."
 adb_s reboot loader

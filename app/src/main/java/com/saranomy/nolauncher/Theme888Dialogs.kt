@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.sp
 fun Theme888SettingsDialog(
     activeTheme: HomeThemeSpec,
     fontChoice: AppFontChoice,
+    resolvedPanel: PanelType?,
     fullscreenEnabled: Boolean,
     prophetUseLineArt: Boolean,
     prophetSlotCount: Int,
@@ -68,6 +69,8 @@ fun Theme888SettingsDialog(
     onOpenWidgetPicker: () -> Unit,
     onRefreshRocCalendar: () -> Unit,
     onOpenStandbyGallery: () -> Unit,
+    onOpenEinkTuning: () -> Unit,
+    onOpenTransferTools: () -> Unit,
     onOpenAllApps: () -> Unit,
     onOpenSystemSettings: () -> Unit,
     onDismiss: () -> Unit
@@ -246,6 +249,20 @@ fun Theme888SettingsDialog(
 
             HorizontalDivider(color = Color(0xFFCCCCCC))
 
+            SettingsLinkRow(
+                title = "E-Ink 電子紙與系統調校（${resolvedPanel?.label ?: "待確認黑白/彩色"}）",
+                subtitle = "全域/單一 App 刷新模式、DPI、全刷間隔、自動調光、翻頁加速、音量鍵翻頁與手勢"
+            ) {
+                onDismiss()
+                onOpenEinkTuning()
+            }
+            SettingsLinkRow(
+                title = "無線傳書 · 閱讀統計 · HA 動態待機",
+                subtitle = "區網 Wi-Fi 傳書與文字轉 EPUB、每日閱讀目標、書封動態待機與 Home Assistant"
+            ) {
+                onDismiss()
+                onOpenTransferTools()
+            }
             SettingsLinkRow(
                 title = "待機背景圖庫（內建 / Bing 每日圖 / 隨機圖）",
                 subtitle = "內建哆啦A夢／探險活寶夕陽圖，支援抓取 Bing 每日圖與隨機圖擴充並套用"

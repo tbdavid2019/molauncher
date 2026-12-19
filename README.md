@@ -1,12 +1,12 @@
 # molauncher — momoBOOK 開放式改機全套方案 & E-Ink 閱讀桌面
 
-專為 **momoBOOK（Moaan EPD108 / RK3566 / Android 11）** 打造的**開放式改機標準工具包**與**極簡電子紙閱讀桌面**。
+專為 **momoBOOK 黑白版（Moaan EPD108 A03）與彩色版（ME0701-C-N A06 / Kaleido 3）（RK3566 / Android 11）** 打造的**開放式改機標準工具包**與**極簡電子紙閱讀桌面**。
 
 本倉庫同時收錄兩部分內容：
 1. **[momobook/](momobook/README.md) 開放式改機完整手冊與工具**：包含繞過 32MB `0xCC` 讀取遮蔽的 RAM-only SPL Loader 修補腳本、Maskrom 完整分區備份、Magisk Root（含 ADB `su` 自動授權 `overlay.d/momo.rc`）、解除原廠安裝鎖與開啟 1.5 GiB ZRAM 模組、Cromite WebView 升級、KOReader + Dropbox 同步、選用 microG（Zygisk / Vector / FakeGApps）、Kindle 字型替換與 E-Ink 待機日曆表轉檔腳本。
 2. **`app/` 閱讀桌面（molauncher）**：獨立演化的高對比電子紙桌面，不依賴 Google 日曆與特定付費閱讀器，改為通用 Android AppWidget 宿主、Open-Meteo 即時天氣與精簡常用 App 卡片。
 
-> **致謝與上游來源**：閱讀桌面部分修改自 [victorsue0891/molauncher](https://github.com/victorsue0891/molauncher)，並感謝其上游專案 [huthief/NoLauncher](https://github.com/huthief/NoLauncher) 與 [Saranomy/NoLauncher](https://github.com/Saranomy/NoLauncher) 打下的基礎。
+> **致謝與上游來源**：閱讀桌面部分修改自 [victorsue0891/molauncher](https://github.com/victorsue0891/molauncher)，並感謝其上游專案 [huthief/NoLauncher](https://github.com/huthief/NoLauncher) 與 [Saranomy/NoLauncher](https://github.com/Saranomy/NoLauncher) 打下的基礎；E-Ink 系統調校、翻頁加速、無線傳書、音量鍵翻頁、HA 整合與萌典轉檔架構參考並整合自 [ilshang2/momobook-tune](https://github.com/ilshang2/momobook-tune)（Apache 2.0）。
 
 ---
 
@@ -25,7 +25,14 @@ momoBOOK 原廠系統沒有開放一般 Android 的「開發人員選項／USB �
 
 > **驗證檢查點（Gate）**：待人類回報完成後，才執行 `adb devices -l` 檢查，**必須確認輸出出現裝置序號且狀態為 `device`**（而非空清單或 `unauthorized`），才可往下執行任何備份、編譯或安裝動作。
 
-### 第二步：使用整套自動化腳本為裝置改機並安裝全套 App
+### 第二步：先分辨「黑白版」或「彩色版」與韌體版本，再執行自動化腳本
+本專案同時支援 **momoBOOK 黑白版（EPD108 A03）** 與 **momoBOOK 彩色版（ME0701-C-N A06 / Kaleido 3）**，腳本與桌面 App 會自動偵測 `librkcfa.so`、`persist.sys.mogu.color_saturation`、`ro.fota.version`（`_A03_` vs `_A06_`）與 `waveform_version`。**若自動偵測無法確認機型（例如非原廠韌體或未知設備），腳本、桌面 App 與 AI 代理必須直接詢問人類確認是黑白版還是彩色版，不可自行猜測。**
+
+- **韌體版本檢查點**：
+  - `V02`：工程模式不開 ADB，請先引導人類透過原廠 OTA 升級至 `V05`。
+  - `V05`／`V06`：可正常開啟工程模式 ADB（若彩色 `A06` 遇到 Radxa Loader 不相容，可改用 `LZ-cpu326/momobook-open` 產出 Loader 並以 `MOMO_CUSTOM_LOADER=<路徑>` 傳入）。
+  - 高於 `V06`：尚無公開實測，**先停下來向人類回報與確認**。
+
 確認上述 `adb devices -l` 顯示 `device` 後，即可直接依序執行 `momobook/scripts/` 內的自動化腳本（於本倉庫根目錄執行）：
 
 ```sh
@@ -53,16 +60,23 @@ momoBOOK 原廠系統沒有開放一般 Android 的「開發人員選項／USB �
 # 5. （選用）若從 Aurora Store 安裝的 App 出現 Google Play 檢查（PairIP），原地重裝修復
 # ./momobook/scripts/fix_pairip_installer.sh com.onyx.galaxy.global.booxreader
 
-# 6. 整機驗收檢查
+# 6. （選用）App 最佳化：HyRead Cromite WebView 繪本閃退修復、speed 預編譯、翻頁加速、音量鍵翻頁、隱藏 StressTest
+# ./momobook/scripts/optimize_reading_apps.sh --with-fast --disable-bloat --with-keys --hide-stresstest
+
+# 7. 整機驗收檢查
 ./momobook/scripts/verify_device.sh
 ```
 
 ### 第三步：安全護欄與動態偵測規範
-- **動態讀取序號與槽位**：腳本會自動從連線實機讀取 `SERIAL`（`adb devices -l`）與 `SLOT`（`getprop ro.boot.slot_suffix`），絕對不可寫死 `_a` 或 `_b`。
-- **先完整備份再刷寫**：必須先在 Maskrom 載入 RAM-only 修補版 `rk356x_spl_loader_patched.bin`（不可寫入 U-Boot），讀出完整 `boot_a` / `boot_b` 等關鍵分區並驗證 `"ANDROID!"` 檔頭與 SHA-256 備份後，才可修補與刷回 `boot`。
+- **動態讀取序號、槽位與面板類型**：腳本會自動從連線實機讀取 `SERIAL`（`adb devices -l`）、`SLOT`（`getprop ro.boot.slot_suffix`）與黑白／彩色面板類型，絕對不可寫死 `_a`／`_b` 或跨型號混刷他人 `boot` 映像。
+- **先完整備份再刷寫**：必須先在 Maskrom 載入 RAM-only 修補版 Loader（不可寫入 U-Boot），讀出完整 `boot_a` / `boot_b` 等關鍵分區並驗證 `"ANDROID!"` 檔頭與 SHA-256 備份後，才可修補與刷回自己機器的 `boot`。
 - **刷回必驗 SHA-256 & 卡機救援**：寫回 `boot` 後必先 `read-partition` 讀回比對 SHA-256 相符才可 `reboot`；若 USB 卡在 Loader 無回應，指引人類長按實體電源鍵約 15～20 秒強制重啟。
+- **硬體禁區與雙桌面禁忌**：嚴禁寫入 `pmic_vcom`、`persist.sys.mogu.refresh_type=4`、`persist.vendor.rkcfa.decolor=1`；嚴禁同時啟用兩個 HOME 桌面（會導致 `system_server` 反覆重啟）；不可將帳號、密碼或 HA Token 寫入倉庫或執行紀錄，改機收尾請提醒關閉 USB 偵錯。
 
-> 完整改機原理、macOS 編譯環境安裝（`adb`、`rkdeveloptool`）、Dropbox OAuth2 與字型／待機日曆圖設定請見：**[momobook/README.md](momobook/README.md)**
+> **給人類直接貼給 AI 助理的啟動提示詞**：
+> `請先完整閱讀 README.md、momobook/README.md 與 AGENTS.md，先教我手動重置並點擊角落進入工程模式開啟 ADB；連上後自動檢查序號、槽位、韌體版本，並區分這台是黑白版還是彩色版（若區分不出來請直接問我），確認備份無誤後再幫我逐步完成改機與安裝 molauncher。`
+
+> 完整改機原理、macOS 編譯環境安裝（`adb`、`rkdeveloptool`）、Dropbox OAuth2、字型替換、書城避坑與待機圖設定請見：**[momobook/README.md](momobook/README.md)**
 
 ---
 
@@ -83,15 +97,24 @@ molauncher/
 │   ├── overlay.d/momo.rc            # 寫入 boot ramdisk，開機自動授權 ADB shell (uid 2000) 使用 su
 │   ├── modules/
 │   │   ├── momo_open_zram/          # Magisk 模組：解除安裝鎖、解除桌面劫持、開啟 1.5 GiB ZRAM
-│   │   └── momo_webview/            # Magisk 模組：將系統 WebView 升級為 Cromite SystemWebView
+│   │   ├── momo_webview/            # Magisk 模組：將系統 WebView 升級為 Cromite SystemWebView
+│   │   └── momo_hide_stresstest/    # （選用）Magisk 模組：以 .replace 隱藏常駐工廠 App StressTest
+│   ├── tweaks/
+│   │   ├── keys/                    # 實體音量鍵翻頁（gpio-keys.kl + momo-keys.sh）
+│   │   └── gesture/                 # 關螢幕觸控手勢喚醒（實驗性、預設關閉）
+│   ├── ha/                          # （選用）Home Assistant 狀態回報（HaPost.java + ha-report.sh + examples.yaml）
+│   ├── tools/
+│   │   └── moedict2stardict.py      # 萌典（g0v/moedict-data）轉 KOReader StarDict 繁中辭典腳本
 │   ├── scripts/
-│   │   ├── _common.sh                     # 共用檢查函式（ADB 解鎖提示、動態槽位、Loader 等待）
+│   │   ├── _common.sh                     # 共用檢查函式（ADB 解鎖、動態槽位、黑白/彩色與韌體版本偵測）
 │   │   ├── 00_download_assets.sh          # 自動下載 Loader/Magisk/WebView/Aurora Store/KOReader/Readest/EinkBro/microG
 │   │   ├── 01_backup_device.sh            # Maskrom 完整分區備份與 ANDROID! / SHA-256 驗證
 │   │   ├── 02_root_and_modules.sh         # 修補刷回 boot、部署 Magisk 與 momo_open_zram / momo_webview
-│   │   ├── 03_install_apps.sh             # 編譯 molauncher 並安裝 App Store 與全套閱讀 App、設預設桌面
+│   │   ├── 03_install_apps.sh             # 編譯 molauncher 並安裝 App Store 與閱讀 App、授權、停用 OTA 與 HyRead 修復
 │   │   ├── 04_install_microg.sh           # （選用）一鍵部署 microG + Zygisk / Vector / FakeGApps
 │   │   ├── fix_pairip_installer.sh        # （選用）修正 Aurora Store App 的 Google PairIP 安裝來源檢查
+│   │   ├── momotune.sh                    # 黑白／彩色通用 ADB 電子紙調校腳本（刷新/DPI/全刷/對比/加速/預載精簡）
+│   │   ├── optimize_reading_apps.sh       # 閱讀 App 預編譯、HyRead 閃退修復、翻頁加速與音量鍵翻頁一鍵套用
 │   │   ├── verify_device.sh               # 整機驗收檢查
 │   │   ├── patch_rk356x_spl_loader.py     # 解除 RK356x SPL Loader 32MB 0xCC 讀取遮蔽（RAM-only）
 │   │   ├── patch_microg_installer.py      # 修補 microG Installer Revived 支援 GmsCore v0.3.18+
@@ -111,7 +134,7 @@ molauncher/
 ## `molauncher` 閱讀桌面主要功能與改良
 
 - **`888theme` 多主題首頁切換與可選字體（主題 1～3）**：
-  - **主題 1 · 經典閱讀儀表板（預設）**：統一電子紙視覺層級（頂部電量／Wi-Fi／「主題」／「重新整理」／「全部 App」、左側三行時區／國曆／農曆與即時天氣、通用 `DeskWidget` 小工具、底部最多 **9 個** 3×3 常用 App 卡片；有綁定小工具且超過 6 個時自動微縮卡片維持單頁免捲動）。
+  - **主題 1 · 經典閱讀儀表板（預設）**：統一電子紙視覺層級（頂部電量／Wi-Fi／「主題」／「全刷」／「重整」／「全部」、左側三行時區／國曆／農曆與即時天氣、通用 `DeskWidget` 小工具、底部最多 **9 個** 3×3 常用 App 卡片；有綁定小工具且超過 6 個時自動微縮卡片維持單頁免捲動）。
   - **主題 2 · 預言家日報（Daily Prophet）**：預設全螢幕隱藏上方系統時間與導覽條（從頂端下滑可暫時呼出），搭配雙層報紙框線、季節刊號、每日閱讀語錄、頁尾「全部 App」按鈕，以及可自訂名稱／副標／16 款單色線條圖示的 3×3 魔法程式九宮格。
   - **主題 3 · 中華民國辦公日曆**：整合政府國定假日／例假日／補班日之完整民國月曆、當月節日摘要、即時氣象與底部前 6 個常用 App 快速啟動列。
   - **實機 E-Ink 字型最佳化與字體切換**：全面消除 `< 13sp` 微字與灰階網點抖動（詳見 [docs/EINK_DESIGN.md](docs/EINK_DESIGN.md)），全介面英數字統一採用 **JetBrains Mono**（`2.304`）搭配平衡階層（3 欄卡片 `16.sp`），並內建 **系統黑體／粉圓圓體（`jf open 粉圓 2.1`）／芫荽手寫風（類翩翩體）** 可在「主題設定」一鍵切換。
@@ -120,11 +143,18 @@ molauncher/
 - **中華民國政府辦公日曆串接**：
   - 透過 `ruyut/TaiwanCalendar` JSON（並以新北市政府開放資料 `data.ntpc.gov.tw` 作為官方備援）按年份本地快取 30 天，於主題 1／2 顯示休假／補班或下一國定假日倒數，並驅動主題 3 月曆視圖。
 - **通用 Android AppWidget 宿主（`DeskWidget`）**：
-  - 移除寫死單一閱讀器（靜讀天下）的限制，支援系統內任何已安裝的桌面小工具（例如 **Readest** 的「Currently Reading / Bookshelf」小工具），並自動將封面圖片轉為黑白灰階。
+  - 移除寫死單一閱讀器（靜讀天下）的限制，支援系統內任何已安裝的桌面小工具（例如 **Readest** 的「Currently Reading / Bookshelf」或本 App 內建的「**HA 狀態卡**」），並可依「全部 App → 設定」開關圖示黑白灰階／原色顯示。
 - **底部常用應用方框卡片與全部 App 抽屜**：
   - 復用 `NoLauncher` 原版 `AppCard` 獨立圓角方框卡片設計（支援點擊啟動與長按編輯，並與「全部 App」共享灰階／原色圖示設定），自動過濾未安裝套件不佔名額；亦可從「全部 App」分頁瀏覽、搜尋與排序。
+- **黑白／彩色雙模式自適應 & E-Ink 系統調校（整合自 `momobook-tune`）**：
+  - 自動偵測 **黑白版（EPD108 A03）** vs **彩色版（ME0701-C-N A06 / Kaleido 3）**；若偵測結果不明確，將跳出確認視窗請使用者選擇黑白或彩色，並可在設定中隨時手動覆寫切換。
+  - **黑白版**維持 16 階灰階待機圖與高對比純黑白顯示；**彩色版**待機圖庫與書封自動套用 **Kaleido 3 R3 配方**（對比 `1.20`、亮度 `0.985`、亮度層銳化 `1.8x`），並開啟彩色參數（飽和度/亮度/深度）與 RKCFA 彩色對比（`64/80/96`）調校。
+  - 頂部列新增「**全刷**」按鈕（呼叫 `IEinkManager` 全螢幕清除殘影），設定頁提供免 Root 單一 App 刷新模式／DPI／全刷間隔設定（含出廠預設值備份與還原）、自動調光＋色溫開關，以及 Root 翻頁加速（CPU `1104MHz` / GPU `600MHz`）、HyRead Cromite WebView 閃退修復、實體音量鍵翻頁與實驗性關螢幕手勢開關。
+- **無線傳書、閱讀統計與 Home Assistant 整合**：
+  - 內建區網 Wi-Fi 無線傳書（PIN 碼保護、30 分鐘閒置關閉）與純文字自動封裝 `zh-TW` EPUB 2，免接線直傳 `/sdcard/Books`。
+  - 新增「**HA 狀態卡**」桌面小工具與動態待機渲染器（儀表板樣式與 HyRead/momoBOOK 正在閱讀書封樣式），搭配 `momobook/ha/` 回報腳本可記錄近 30 天閱讀時間與設定每日目標。
 - **低耗電與穩定性設計**：
-  - 無背景常駐輪詢服務，時鐘、氣象與狀態僅於前景可見時更新；HTTP 請求皆設有 12 秒總逾時與 1 MiB 回應上限。
+  - 無背景常駐輪詢服務（僅無線傳書開啟期間啟動區網前景服務並於 30 分鐘後自動停止），時鐘、氣象與狀態僅於前景可見時更新；HTTP 請求皆設有 12 秒總逾時與 1 MiB 回應上限。
 
 ---
 
@@ -139,6 +169,9 @@ molauncher/
 
   adb install -r app/build/outputs/apk/debug/app-debug.apk
   adb shell appwidget grantbind --package local.momobook.dashboard --user 0
+  # 選用：開通全域刷新／自動調光與無線傳書直存 /sdcard/Books 權限
+  adb shell pm grant local.momobook.dashboard android.permission.WRITE_SECURE_SETTINGS
+  adb shell appops set local.momobook.dashboard MANAGE_EXTERNAL_STORAGE allow
   ```
 - **完整 momoBOOK 改機流程**（尚未解鎖、未 Root 的全新／原廠機）：請從 **[momobook/README.md](momobook/README.md)** 開始。
 

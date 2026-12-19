@@ -6,7 +6,7 @@
 ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
 ```
 
-Windows 使用 `gradlew.bat`。單元測試涵蓋 `AgendaRulesTest`、`WeatherRulesTest`（天氣快取、跨午夜重試節流、`wttr.in`／`Open-Meteo` JSON 解析與代碼映射等）、`RocCalendarRulesTest`（`TaiwanCalendar`／政府開放資料解析、補假與補班、跨年倒數等）、`HomeTheme888Test`（`888theme` 主題註冊、語錄與 9 格預設）、`NetworkUtilTest`（`MiniJson` 邊界與溢位檢查）及 `StandbyGalleryTest`（Bing 每日圖解析與內建待機圖庫）。
+Windows 使用 `gradlew.bat`。單元測試涵蓋 `AgendaRulesTest`、`WeatherRulesTest`（天氣快取、跨午夜重試節流、`wttr.in`／`Open-Meteo` JSON 解析與代碼映射等）、`RocCalendarRulesTest`（`TaiwanCalendar`／政府開放資料解析、補假與補班、跨年倒數等）、`HomeTheme888Test`（`888theme` 主題註冊、語錄與 9 格預設）、`NetworkUtilTest`（`MiniJson` 邊界與溢位檢查）、`StandbyGalleryTest`（Bing 每日圖解析與內建待機圖庫）、`DevicePanelProfileTest`（黑白／彩色面板偵測與不明裝置回傳空值規則）及 `EinkTuningAndEpubTest`（單 App 設定編解碼、EPUB 2 產生、Kaleido 3 R3 零黑位上浮驗證與 HA 警示解析）。
 
 ## momoBOOK 實機驗證項目
 

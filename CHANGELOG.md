@@ -3,6 +3,26 @@
 All notable changes to `tbdavid2019/molauncher` will be documented in this file.
 本文件以日期記錄專案的重要變更事件（不使用版號）。
 
+## 2026-12-19
+
+### Added & Improved
+- **整合 `ilshang2/momobook-tune`（Apache 2.0）並建立黑白版／彩色版雙模式自動偵測與詢問機制**：
+  - **黑白／彩色面板辨識與防呆（`DevicePanelProfile.kt`、`momobook/scripts/_common.sh`、`AGENTS.md`）**：
+    - 自動偵測 `librkcfa.so`、`persist.sys.mogu.color_*`、`ro.fota.version`（`_A03_` vs `_A06_`）與 `waveform_version`，區分 **黑白版 momoBOOK（EPD108 A03）** 與 **彩色版 momoBOOK（ME0701-C-N A06 / Kaleido 3）**；若偵測結果不明確，無論在桌面 UI 啟動時、ADB 腳本或 AI 引導流程中皆會明確詢問使用者手動確認，並保留隨時切換覆寫。
+    - `StandbyGallery.kt` 與 `ReadingStandbyRenderer.kt` 依面板模式自動切換轉檔管線：黑白版輸出高對比灰階、彩色版直接以純 Kotlin 執行 **Kaleido 3 R3 亮度層銳化配方**（`EinkImageProcessor.kt`：對比 `1.20`、亮度 `0.985`、`Y` 通道銳化 `1.8x`、零黑位上浮）。
+  - **免 Root E-Ink 調校與硬體全螢幕刷新（`EinkController.kt`、`EinkTuningDialogs.kt`、`DashboardActivity.kt`）**：
+    - 頂部狀態列新增「**全刷**」快捷按鈕，呼叫墨案 `IEinkManager`（白名單屬性限制，嚴禁寫入 `refresh_type=4`、`pmic_vcom` 或 `rkcfa.decolor`）。
+    - 新增「**E-Ink 電子紙與系統調校**」對話框，支援全域刷新模式（`GC16 / DU / 原廠`）、原廠隱藏的自動調光＋色溫開關、單一 App 刷新模式／DPI（含 `package` binder 201 即時套用）／每 N 頁全刷一次設定，並於首次修改前備份原廠預設列供一鍵還原；彩色模式專屬顯示飽和度／亮度／深度與 RKCFA 彩色對比（`64/80/96`）。
+  - **Root 進階調校整合至 App UI 與腳本（`RootTweaks.kt`、`momotune.sh`、`optimize_reading_apps.sh`、`momo_hide_stresstest`）**：
+    - 翻頁加速（CPU `1104 MHz` / GPU `600 MHz` 同電壓 `825 mV` 最低頻率＋開機 `sleep 15` 防覆寫，並於關閉／全部還原時恢復原值）、HyRead Cromite WebView `PartitionAllocDanglingPtr` 繪本閃退修復、實體音量鍵翻頁（`gpio-keys.kl` + `momo-keys.sh`）、實驗性關螢幕手勢喚醒（明確標示實測辨識率低、預設關閉）、7 個無用預載背景服務停用／還原開關、隱藏常駐 `StressTest` 的 Magisk `.replace` 模組，以及 `--setup-koreader` 一鍵安裝繁中開源字型與 `.txt` 段落重排。
+  - **區網無線傳書＋文字轉 EPUB 與 Home Assistant 動態待機整合（`WirelessTransferService.kt`、`EpubMaker.kt`、`HaCardWidget.kt`、`DashAlarmReceiver.kt`、`ReadingStandbyRenderer.kt`、`momobook/ha/`）**：
+    - 內建 PIN 碼保護之區域網路 HTTP 傳書服務（限制並行連線池、512 MB 上傳上限與剩餘空間檢查、失敗 `.part` 清理、PIN 錯誤冷卻鎖定、隱藏未授權檔案清單，閒置 30 分鐘自動停止）與純文字自動封裝 `zh-TW` EPUB 2。
+    - 內建「**HA 狀態卡**」AppWidget（受 `signature` 權限保護、`DashAlarmReceiver` 上限鉗制）、每日閱讀目標與近 30 天閱讀統計、動態待機儀表板／HyRead & momoBOOK 書封模式渲染器，以及 `HaPost.java` + `ha-report.sh`（憑證指紋釘選、數值防呆、權杖僅存裝置端）。
+  - **萌典 StarDict 轉檔、文件與 AI 引導提示詞同步強化（`momobook/tools/moedict2stardict.py`、`01_backup_device.sh`、`02_root_and_modules.sh`、`03_install_apps.sh`、`README.md`、`momobook/README.md`）**：
+    - 新增 `moedict2stardict.py` 支援離線轉換 `g0v/moedict-data`；於刷機腳本加入雙次讀取 `boot` 備份 SHA-256 比對、寫入前資訊確認關卡、`V02`/`>V06` 韌體檢查點、雙 HOME 桌面防 Crash 警告、Aurora 缺繁中語系補包與讀墨免 GMS App Link 設定說明，並同步更新 `README.md` 與 `momobook/README.md` 給 AI／LLM 代理的黑白／彩色辨識與操作提示詞、目錄結構與獨立授權指令。
+  - **單元測試（`DevicePanelProfileTest.kt`、`EinkTuningAndEpubTest.kt`）**：
+    - 驗證黑白／彩色與未知裝置偵測規則、`EinkAppRow` 編解碼、`EpubMaker` 結構與 XML 跳脫、Kaleido 3 R3 零黑位上浮與零彩偏特性，以及 HA 警示解析。
+
 ## 2026-12-17
 
 ### Added & Improved

@@ -21,6 +21,7 @@ for arg in "$@"; do
 done
 
 require_adb_device
+detect_panel_type
 adb_s wait-for-device
 until [ "$(adb_s shell getprop sys.boot_completed | tr -d '\r\n')" = "1" ]; do
   sleep 2
@@ -65,14 +66,37 @@ if [ -d "$DROPBOX_PLUGIN_SRC" ]; then
   adb_s shell "am force-stop org.koreader.launcher" || true
 fi
 
-# 5. Configure default HOME, widget permission, and disable factory OTA popup
-log_info "設定 molauncher 為預設主畫面、授權小工具綁定並停用原廠 FOTA 更新彈窗..."
+# 5. Configure default HOME, widget/storage/secure permissions, and disable factory OTA popup
+log_info "設定 molauncher 為預設主畫面、授權小工具/檔案/設定權限並停用原廠 FOTA 更新彈窗..."
 adb_s shell "/debug_ramdisk/su -c '
 cmd package set-home-activity local.momobook.dashboard/com.saranomy.nolauncher.DashboardActivity
 appwidget grantbind --package local.momobook.dashboard --user 0
+pm grant local.momobook.dashboard android.permission.WRITE_SECURE_SETTINGS 2>/dev/null || true
+appops set local.momobook.dashboard MANAGE_EXTERNAL_STORAGE allow 2>/dev/null || true
 pm disable-user --user 0 com.abupdate.fota_demo_iot
+pm disable-user --user 0 android.rockchip.update.service 2>/dev/null || true
 am force-stop com.abupdate.fota_demo_iot
 '"
+
+# Warn if multiple HOME launchers are active (two active HOME apps crash system_server on momoBOOK)
+HOME_CANDIDATES="$(adb_s shell 'cmd package query-activities -a android.intent.action.MAIN -c android.intent.category.HOME --brief' | grep -E '^  [^ ]+/' | tr -d '\r' || true)"
+HOME_COUNT="$(printf '%s\n' "$HOME_CANDIDATES" | sed '/^$/d' | wc -l | tr -d ' ')"
+if [ "$HOME_COUNT" -gt 1 ]; then
+  log_warn "偵測到超過一個啟用中的 HOME 桌面（momoBOOK 同時啟用兩個桌面會導致 system_server 重啟）："
+  printf '%s\n' "$HOME_CANDIDATES" >&2
+fi
+
+# 6. Apply HyRead Cromite WebView DanglingPtr crash fix & Readmoo app-link if installed
+if adb_s shell pm path com.hyread.reader.v3 >/dev/null 2>&1; then
+  log_info "偵測到 HyRead，套用 Cromite WebView PartitionAllocDanglingPtr 閃退修復並進行 speed 編譯..."
+  adb_s shell 'echo "_ --disable-features=PartitionAllocDanglingPtr" > /data/local/tmp/webview-command-line'
+  adb_s shell am set-debug-app --persistent com.hyread.reader.v3
+  adb_s shell cmd package compile -m speed -f com.hyread.reader.v3 >/dev/null 2>&1 || true
+fi
+if adb_s shell pm path com.readmoo.mooreader.v2 >/dev/null 2>&1; then
+  log_info "偵測到讀墨 Readmoo，設定 App Link（免 GMS 登入導回）..."
+  adb_s shell pm set-app-link com.readmoo.mooreader.v2 always >/dev/null 2>&1 || true
+fi
 
 cat <<'EOF'
 

@@ -114,6 +114,7 @@ object BingArchiveParser {
 
 class StandbyGalleryRepository(
     private val context: Context,
+    private val panelTypeProvider: () -> PanelType? = { DevicePanelPrefs(context).resolveActivePanel() },
     private val httpGetText: suspend (String) -> String = { url -> NetworkUtil.httpGetBounded(url) },
     private val httpGetBytes: suspend (String) -> ByteArray = { url ->
         NetworkUtil.httpGetBytesBounded(url, deadlineMs = 20_000L, maxBytes = 10 * 1024 * 1024, accept = "image/*")
@@ -359,14 +360,18 @@ class StandbyGalleryRepository(
                 val top = (src.height - cropH) / 2
                 Rect(0, top, src.width, top + cropH)
             }
+            val isColor = panelTypeProvider() == PanelType.COLOR
             val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                if (!isColor) {
+                    colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                }
             }
             canvas.drawBitmap(src, srcRect, Rect(0, 0, TARGET_W, TARGET_H), paint)
+            val finalBmp = if (isColor) EinkImageProcessor.applyKaleido3R3(out) else out
 
             dst.parentFile?.mkdirs()
             FileOutputStream(dst).use { fos ->
-                if (!out.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
+                if (!finalBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
                     throw IOException("儲存 PNG 失敗")
                 }
             }
@@ -421,6 +426,7 @@ class StandbyGalleryRepository(
 @Composable
 fun StandbyGalleryDialog(
     repository: StandbyGalleryRepository,
+    panelType: PanelType?,
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -527,7 +533,12 @@ fun StandbyGalleryDialog(
         title = {
             Column {
                 Text("momoBOOK 待機背景圖庫（${items.size} 張）", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("自動轉為 1264×1680 E-Ink 灰階格式", fontSize = 14.sp, color = Color(0xFF1A1A1A))
+                Text(
+                    if (panelType == PanelType.COLOR) "自動套用 1264×1680 彩色 Kaleido 3 R3 配方"
+                    else "自動轉為 1264×1680 E-Ink 灰階格式",
+                    fontSize = 14.sp,
+                    color = Color(0xFF1A1A1A)
+                )
             }
         },
         footerHint = if (listState.canScrollForward) {

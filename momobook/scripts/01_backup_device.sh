@@ -11,17 +11,21 @@ require_cmd rkdeveloptool
 require_cmd shasum
 require_cmd python3
 
-SPL_PATCHED="$DOWNLOADS_DIR/rk356x_spl_loader_patched.bin"
-[ -s "$SPL_PATCHED" ] || die "找不到 $SPL_PATCHED，請先執行 ./momobook/scripts/00_download_assets.sh"
-
 require_adb_device
 detect_slot
+detect_panel_type
+detect_firmware_guard
+
+SPL_PATCHED="${MOMO_CUSTOM_LOADER:-$DOWNLOADS_DIR/rk356x_spl_loader_patched.bin}"
+[ -s "$SPL_PATCHED" ] || die "找不到 $SPL_PATCHED，請先執行 ./momobook/scripts/00_download_assets.sh"
 
 TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP_DIR="$BACKUPS_DIR/${SERIAL}-${TIMESTAMP}"
 mkdir -p "$BACKUP_DIR"
 
 log_info "備份套件清單與裝置資訊至 $BACKUP_DIR"
+printf '%s\n' "$PANEL_TYPE" > "$BACKUP_DIR/panel_type.txt"
+adb_s shell getprop ro.fota.version | tr -d '\r' > "$BACKUP_DIR/fota_version.txt"
 adb_s shell getprop ro.boot.slot_suffix | tr -d '\r' > "$BACKUP_DIR/slot_suffix.txt"
 adb_s shell pm list packages -f > "$BACKUP_DIR/backup_packages_with_paths.txt"
 adb_s shell pm list packages > "$BACKUP_DIR/backup_packages.txt"
@@ -45,8 +49,26 @@ log_info "讀取分區表與備份關鍵分區..."
     rkdeveloptool read-partition "$part" "${part}.img"
   done
 
+  log_info "二次讀取當前槽位 ${BOOT_PART} 以驗證可重複性..."
+  rkdeveloptool read-partition "$BOOT_PART" "${BOOT_PART}_read2.img"
+
   verify_android_boot_magic "boot_a.img"
   verify_android_boot_magic "boot_b.img"
+  verify_android_boot_magic "${BOOT_PART}_read2.img"
+
+  sz1="$(wc -c < "${BOOT_PART}.img" | tr -d ' ')"
+  sz2="$(wc -c < "${BOOT_PART}_read2.img" | tr -d ' ')"
+  sz_a="$(wc -c < "boot_a.img" | tr -d ' ')"
+  sz_b="$(wc -c < "boot_b.img" | tr -d ' ')"
+  # RK3566 momoBOOK boot_a / boot_b partitions are 0x30000 sectors (100,663,296 bytes / 96 MiB),
+  # well past the 32 MiB 0xCC wall (the 243,269,632-byte raw dump in momobook-tune spans GPT..boot_b).
+  [ "$sz1" -ge 67108864 ] && [ "$((sz1 % 512))" -eq 0 ] && [ "$sz1" = "$sz2" ] && [ "$sz_a" = "$sz_b" ] || \
+    die "${BOOT_PART} 備份大小異常或不一致 (boot_a=$sz_a, boot_b=$sz_b, read2=$sz2)"
+  sha1="$(shasum -a 256 "${BOOT_PART}.img" | awk '{print $1}')"
+  sha2="$(shasum -a 256 "${BOOT_PART}_read2.img" | awk '{print $1}')"
+  [ "$sha1" = "$sha2" ] || die "${BOOT_PART} 兩次讀取 SHA-256 不一致 ($sha1 vs $sha2)"
+  rm -f "${BOOT_PART}_read2.img"
+
   shasum -a 256 *.img > partitions_sha256.txt
 )
 

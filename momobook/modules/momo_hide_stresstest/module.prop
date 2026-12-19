@@ -1,0 +1,6 @@
+id=momo_hide_stresstest
+name=momoBOOK Hide Factory StressTest
+version=v1.0
+versionCode=1
+author=molauncher
+description=Replaces /system/priv-app/StressTest to prevent persistent com.cghs.stresstest from auto-running in background.

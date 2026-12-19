@@ -9,7 +9,9 @@ E-Ink adaptation: https://github.com/huthief/NoLauncher
 Snapshot base: b096120ac81521245d03026a2b354dca82f2cea0
 
 Reading-dashboard additions and modifications by molauncher contributors, 2026.
-Additions include agenda, weather, widget hosting and dashboard layout.
+Additions include agenda, weather, widget hosting, dashboard layout, and
+E-Ink tuning, wireless book transfer, key remapping, Home Assistant reporting,
+and moedict conversion adapted from ilshang2/momobook-tune (Apache License 2.0).
 Modified files carry change notices. Existing upstream attribution is retained.
 Distributed under the Apache License, Version 2.0; see LICENSE.
 

@@ -1,6 +1,6 @@
-# momoBOOK（Moaan EPD108 / RK3566）開放式改機標準手冊
+# momoBOOK（黑白 EPD108 A03 ／ 彩色 ME0701-C-N A06）開放式改機標準手冊
 
-本資料夾整理 2026-12-08 於 macOS 實機改裝 **momoBOOK**（Android 11、`rk3566_eink`）的完整流程、原理與可重複使用檔案，供未來第二台機器比照辦理。所有工具腳本與模組均位於本倉庫 `momobook/` 目錄，**以下指令預設於本倉庫根目錄（`molauncher/`）執行**。
+本資料夾整理實機改裝 **momoBOOK**（RK3566 / Android 11，支援**黑白版 A03** 與**彩色版 A06 / Kaleido 3**）的完整流程、原理、電子紙調校工具與可重複使用腳本，供未來新機比照辦理。所有工具腳本與模組均位於本倉庫 `momobook/` 目錄，**以下指令預設於本倉庫根目錄（`molauncher/`）執行**。
 
 - **閱讀桌面 App 原始碼**：位於本倉庫根目錄（[README.md](../README.md)）
 - **參考文檔**：
@@ -24,7 +24,10 @@
     - [whew-inc/FakeGApps](https://github.com/whew-inc/FakeGApps)（`v6.6`）
   - Kindle 字型轉換工具：[fonttools/fonttools](https://github.com/fonttools/fonttools)（`otf2ttf` / `cu2qu`）
 
-> **第二台機器重要注意事項**：每次開始前務必重新讀取新機的 `adb devices -l` 序號與 `ro.boot.slot_suffix`（`_a` 或 `_b`），不可直接套用舊機的 `boot_b.img` 或硬寫死槽位。改機有清除資料、失去保固與卡開機風險，**讀出可驗證的完整 `boot` 備份前不可執行任何刷寫**。
+- **第二台機器與黑白／彩色機型重要注意事項**：
+  - 每次開始前務必重新讀取新機的 `adb devices -l` 序號、`ro.boot.slot_suffix`（`_a` 或 `_b`）與 `ro.fota.version`（`V02` 需先 OTA 至 `V05` 才會開啟工程模式 ADB；高於 `V06` 需先停下確認）。
+  - 腳本與 `molauncher` App 會自動偵測 **黑白版（EPD108 A03）** vs **彩色版（ME0701-C-N A06 / Kaleido 3）**；若偵測結果不明確，會主動詢問使用者確認，切勿跨型號刷寫他人 `boot` 映像。
+  - **禁止同時啟用兩個 HOME 桌面 App**：此系統不認 `set-home-activity` 多桌面選擇，同時啟用兩個 HOME 桌面會導致 `system_server` 反覆當機重啟。
 
 ---
 
@@ -43,32 +46,37 @@ momoBOOK 出廠系統預設封鎖一般 Android 的「開發人員選項／USB �
 
 > **驗證檢查點（Gate）**：在人類回報完成上述操作後，再執行 `adb devices -l` 驗證。**必須確認裝置清單出現實機序號且狀態為 `device`**（而非空清單或 `unauthorized`），才可進入後續備份與改機流程；若仍抓不到裝置，請先引導人類檢查 USB 資料線或重新確認歡迎畫面手勢是否已成功進入 `MMI1 / MMI2`。
 
-### 2. 第二步：確認安裝範圍與作業環境
-- 確認人類的電腦作業系統（本手冊命令以 macOS + Homebrew 為準）與專案所在路徑（所有指令於倉庫根目錄 `molauncher/` 執行）。
+### 2. 第二步：辨識「黑白版／彩色版」與韌體版本、確認安裝範圍
+- **先檢查面板類型與韌體版本**：
+  - 腳本（`detect_panel_type`）會檢查 `/vendor/lib64/librkcfa.so`、`persist.sys.mogu.color_saturation`、`ro.fota.version`（`_A03_` vs `_A06_`）與 `waveform_version`。**若無法自動分辨黑白版或彩色版，必須直接向人類詢問確認（或請人類設定 `MOMO_PANEL_TYPE=monochrome|color`），切勿自行猜測。**
+  - 檢查 `ro.fota.version`：`V02` 需先 OTA 至 `V05`；高於 `V06` 尚無公開實測，需先停下來與人類確認。
+- 確認人類的電腦作業系統（本手冊自動化腳本以 macOS / Linux + `rkdeveloptool` 為主；Windows 使用者可改用 `rkdevtool-cli` / RKDevTool GUI 並注意 Git Bash 需 `export MSYS_NO_PATHCONV=1`）與專案所在路徑（所有指令於倉庫根目錄 `molauncher/` 執行）。
 - 詢問人類本次要安裝的項目：
   - **必備核心**：下載軟體與修補 Loader（`00_download_assets.sh`）→ Maskrom 完整備份（`01_backup_device.sh`）→ Magisk Root ＋ `momo_open_zram` ＋ `momo_webview`（`02_root_and_modules.sh`）→ 安裝 `molauncher` 閱讀桌面 ＋ **App Store（Aurora Store）** ＋ **KOReader（含 Dropbox 外掛）** ＋ **Readest** ＋ **EinkBro** ＋ 停用原廠 OTA（`03_install_apps.sh`）。
-  - **選用項目**：microG ＋ Zygisk／Vector／FakeGApps（`00_download_assets.sh --with-microg` ＋ `04_install_microg.sh`）、透過 Aurora Store 安裝 Kindle／HyRead／BooxReader（若遇 PairIP 檢查執行 `fix_pairip_installer.sh`）、KOReader Dropbox OAuth2 綁定、自訂字型／Kindle 繁中字型抽換、E-Ink 待機日曆表（`prepare_eink_standby.py`）。
+  - **選用項目**：microG ＋ Zygisk／Vector／FakeGApps（`00_download_assets.sh --with-microg` ＋ `04_install_microg.sh`）、閱讀 App 調校與最佳化（`optimize_reading_apps.sh`：HyRead Cromite WebView 閃退修復、speed 預編譯、翻頁加速、音量鍵翻頁、隱藏 StressTest）、`momotune.sh` 電子紙調校、Home Assistant（`ha/`）、萌典辭典（`tools/moedict2stardict.py`）、透過 Aurora Store 安裝 Kindle／HyRead／讀墨／BooxReader（若遇 PairIP 檢查執行 `fix_pairip_installer.sh`）、Kindle 繁中字型抽換、黑白／Kaleido 3 待機圖（`prepare_eink_standby.py`）。
 
 ### 3. 第三步：嚴格遵守防變磚與動態偵測規範
-- **禁止寫死裝置參數**：腳本已自動讀取連線裝置的 `SERIAL`（`adb devices -l`）與槽位 `SLOT`（`getprop ro.boot.slot_suffix`，可能是 `_a` 或 `_b`），絕對不可硬編碼特定序號或槽位。
-- **先備份驗證，再刷寫**：必須先於 Maskrom 透過 RAM-only 修補版 `rk356x_spl_loader_patched.bin` 讀出所有關鍵分區（不可寫入 U-Boot），並確認 `boot_a.img`／`boot_b.img` 大小正確、檔頭為 `"ANDROID!"` 且已產出 SHA-256 校驗檔後，才可修補並刷回 `boot`。
-- **刷回必驗證**：寫入修補後的 `boot` 映像後，必須重新 `read-partition` 讀回並比對 SHA-256 完全相符，才可執行 `rkdeveloptool reboot`。
-- **卡機救援指引**：若過程中有任一步驟導致 USB 卡在 Loader 無回應，請立即指引人類**長按實體電源鍵約 15～20 秒**強制重啟回系統再重試。
-- **收尾驗收**：全部步驟完成後，請執行 `./momobook/scripts/verify_device.sh`（或依「十、整機驗收檢查與還原」）逐項確認，再向人類回報結果。
+- **禁止寫死裝置參數與跨刷映像**：腳本會自動讀取連線裝置的 `SERIAL`、`SLOT`（`_a`／`_b`）與 `PANEL_TYPE`，絕對不可硬編碼特定序號／槽位，更不可將黑白機 `boot` 刷到彩色機（或反之）；若彩色 `A06` 需自訂 Loader，可設定 `MOMO_CUSTOM_LOADER=<路徑>`。
+- **先備份驗證，再刷寫**：必須先於 Maskrom 透過 RAM-only 修補版 Loader 讀出所有關鍵分區（不可寫入 U-Boot），並確認自己機器的 `boot${SLOT}.img` 大小正確、檔頭為 `"ANDROID!"` 且已產出 SHA-256 校驗檔後，才可修補並刷回 `boot`。
+- **刷回必驗證 & 危險參數禁區**：寫入修補後的 `boot` 後必須 `read-partition` 讀回比對 SHA-256 完全相符才可 `reboot`。**絕對禁止觸碰 `pmic_vcom`、`persist.sys.mogu.refresh_type=4`、`persist.vendor.rkcfa.decolor=1`；絕對禁止同時啟用兩個 HOME 桌面（`system_server` 會 crash-loop）。**
+- **保護隱私與收尾**：帳號密碼與 HA Token 一律由人類自行輸入／保存，不寫進任何檔案或倉庫。全部完成後提醒人類關閉 USB 偵錯（因 `overlay.d/momo.rc` 會讓 ADB shell 永久擁有 root）。
+- **卡機救援與收尾驗收**：若 USB 卡在 Loader 無回應，指引人類**長按實體電源鍵約 15～20 秒**強制重啟；全部完成後執行 `./momobook/scripts/verify_device.sh` 逐項驗收。
 
 > **整套自動化腳本（於倉庫根目錄執行）**：
 > ```sh
 > # 0. 下載 SPL Loader、Magisk、Cromite WebView、Aurora Store、KOReader、Readest、EinkBro（選用加 --with-microg）
 > ./momobook/scripts/00_download_assets.sh --with-microg
-> # 1. 確認人類已解鎖進入 MMI1/MMI2 並連線 ADB 後，Maskrom 備份全部分區
+> # 1. 確認人類已解鎖進入 MMI1/MMI2 並連線 ADB 後，偵測黑白/彩色與韌體版本並 Maskrom 備份全部分區
 > ./momobook/scripts/01_backup_device.sh
-> # 2. 修補 boot + 刷回驗證 + 部署 Magisk 環境與 momo_open_zram / momo_webview
+> # 2. 修補自己機器的 boot + 刷回驗證 + 部署 Magisk 環境與 momo_open_zram / momo_webview
 > ./momobook/scripts/02_root_and_modules.sh
-> # 3. 編譯 molauncher 並安裝 App Store（Aurora Store）與全套閱讀 App、設預設桌面、關 FOTA
+> # 3. 編譯 molauncher 並安裝 App Store 與閱讀 App、授權、停用 OTA 與 HyRead/Readmoo 自動修復
 > ./momobook/scripts/03_install_apps.sh
 > # 4. （選用）部署 microG + Zygisk / Vector / FakeGApps
 > ./momobook/scripts/04_install_microg.sh
-> # 5. 整機驗收
+> # 5. （選用）閱讀 App 調校（HyRead 閃退修復、speed 預編譯、翻頁加速、音量鍵翻頁、隱藏 StressTest）
+> ./momobook/scripts/optimize_reading_apps.sh --with-fast --disable-bloat --with-keys --hide-stresstest
+> # 6. 整機驗收
 > ./momobook/scripts/verify_device.sh
 > ```
 
@@ -92,16 +100,24 @@ momoBOOK 出廠系統預設封鎖一般 Android 的「開發人員選項／USB �
   - [post-fs-data.sh](modules/momo_open_zram/post-fs-data.sh)
   - [service.sh](modules/momo_open_zram/service.sh)
 - `modules/momo_webview/`：替換系統 WebView 模組設定檔（[module.prop](modules/momo_webview/module.prop)）
+- `modules/momo_hide_stresstest/`：（選用）隱藏常駐工廠壓力測試 `com.cghs.stresstest` 的 Magisk `.replace` 模組（[module.prop](modules/momo_hide_stresstest/module.prop)）
+- `tweaks/`：
+  - `keys/`：實體音量鍵翻頁（[README.md](tweaks/keys/README.md)、`gpio-keys.kl`、`momo-keys.sh`）
+  - `gesture/`：關螢幕觸控手勢喚醒（[README.md](tweaks/gesture/README.md)，實驗性、預設關閉）
+- `ha/`：（選用）Home Assistant 憑證釘選回報與動態待機儀表板（[README.md](ha/README.md)、`HaPost.java`、`ha-report.sh`、`examples.yaml`）
+- `tools/`：[moedict2stardict.py](tools/moedict2stardict.py)（萌典轉 KOReader StarDict 繁中辭典）
 - `scripts/`：
   - **自動化執行腳本（依序執行）**：
     - [00_download_assets.sh](scripts/00_download_assets.sh)：自動下載官方 SPL Loader（並解除 `0xCC`）、Magisk `v30.7`（並解壓核心檔）、Cromite WebView、**Aurora Store（App Store）**、**KOReader**（含 `dropboxsync.koplugin`）、**Readest**、**EinkBro**，及選用 `--with-microg` 套件
-    - [01_backup_device.sh](scripts/01_backup_device.sh)：驗證 ADB 解鎖與動態槽位，於 Maskrom 完整備份關鍵分區並驗證 `"ANDROID!"` 與 SHA-256
+    - [01_backup_device.sh](scripts/01_backup_device.sh)：驗證 ADB 解鎖、動態槽位與黑白／彩色面板與韌體版本，於 Maskrom 完整備份關鍵分區並驗證 `"ANDROID!"` 與 SHA-256
     - [02_root_and_modules.sh](scripts/02_root_and_modules.sh)：修補實機 `boot`（含 `overlay.d/momo.rc`）、寫回並比對 SHA-256、部署 `/data/adb/magisk/` 與 `momo_open_zram` / `momo_webview`
-    - [03_install_apps.sh](scripts/03_install_apps.sh)：編譯並安裝 `molauncher`，一併安裝 **Aurora Store（App Store）**、**Magisk**、**KOReader**（含 Dropbox 外掛）、**Readest**、**EinkBro**（與 `downloads/extra_apks/*.apk`），設定預設桌面、授權小工具並停用 FOTA OTA
+    - [03_install_apps.sh](scripts/03_install_apps.sh)：編譯並安裝 `molauncher` 與閱讀 App、設定預設桌面／權限、檢查雙桌面衝突、停用 OTA 與套用 HyRead／Readmoo 修復
     - [04_install_microg.sh](scripts/04_install_microg.sh)：（選用）安裝 microG + Zygisk / Vector / FakeGApps、綁定 `system/0` 並授予權限與白名單
     - [fix_pairip_installer.sh](scripts/fix_pairip_installer.sh)：（選用）針對 Aurora Store 下載且觸發 PairIP 檢查的 App 以 `-i com.android.vending` 原地覆蓋重裝
+    - [momotune.sh](scripts/momotune.sh)：黑白／彩色通用 ADB 電子紙調校腳本（刷新／DPI／全刷／對比／翻頁加速／HyRead 修復／預載精簡）
+    - [optimize_reading_apps.sh](scripts/optimize_reading_apps.sh)：一鍵執行閱讀 App `speed` 預編譯、HyRead 修復、翻頁加速、音量鍵翻頁與隱藏 `StressTest`
     - [verify_device.sh](scripts/verify_device.sh)：整機驗收檢查腳本
-    - [_common.sh](scripts/_common.sh)：共用檢查函式庫（ADB 解鎖提示、動態槽位偵測、Loader/Maskrom 等待與驗證）
+    - [_common.sh](scripts/_common.sh)：共用檢查函式庫（ADB 解鎖、動態槽位、黑白／彩色面板與韌體版本偵測、Loader 等待）
   - **專用工具腳本**：
     - [patch_rk356x_spl_loader.py](scripts/patch_rk356x_spl_loader.py)：對 `rk356x_spl_loader_ddr1056_v1.10.111.bin` 解除 32MB `0xCC` 讀取遮蔽（僅於 Maskrom RAM 執行，不寫入 U-Boot）
     - [convert_kindle_font.py](scripts/convert_kindle_font.py)：搭配 `otf2ttf` 將 `.otf` 轉為 `.ttf` 並保留 Kindle 所需的原字型 `name` 表
@@ -522,3 +538,31 @@ pm list packages -d --user 0
   adb -s SERIAL reboot
   ```
 - **刷回原廠 `boot_{a|b}.img`**（於 Maskrom + `rk356x_spl_loader_patched.bin` 寫回當初備份的 `boot_{a|b}.img`）。
+
+---
+
+## 十一、進階電子紙調校、書城避坑與附加功能（整合自 `momobook-tune`）
+
+### 1. 黑白版 vs 彩色版（Kaleido 3）系統差異與禁區
+- **波形限制**：彩色機（A06）HWC 會覆蓋 `sys.eink.mode`，實際僅有 **清楚（GC16）** 與 **快速（DU）** 兩種模式，且彩色機有 Rockchip CFA 參數（`persist.vendor.rkcfa.contgain`，原廠 `64`、盲測推薦 `80`）。
+- **絕對禁區（黑白／彩色皆不可寫）**：
+  - 禁止修改 `/sys/devices/platform/ebc-dev/pmic_vcom`（面板驅動電壓，誤寫恐傷面板）。
+  - 禁止設 `persist.sys.mogu.refresh_type=4`（畫面會凍結停止更新）。
+  - 禁止設 `persist.vendor.rkcfa.decolor=1`（彩色機整屏強制轉黑白）。
+
+### 2. 書城實戰修復與免 GMS 技巧
+- **HyRead 看繪本閃退（Cromite 153 WebView）**：`03_install_apps.sh` 與 `optimize_reading_apps.sh`（或 `molauncher` 內建開關）會自動寫入 `/data/local/tmp/webview-command-line`（`_ --disable-features=PartitionAllocDanglingPtr`）並執行 `am set-debug-app --persistent com.hyread.reader.v3`，可徹底解決 `SIGTRAP` 渲染器崩潰。
+- **Aurora Store 僅下載英文語言包補救**：若 HyRead / 台灣雲端書庫介面變英文，從已安裝同版本之手機取出 `split_config.zh.apk`，再執行 `adb install-multiple -r -p <pkg> split_config.zh.apk` 補裝即可（不清除 App 資料）。
+- **讀墨（Readmoo）免 GMS 登入**：執行 `adb shell pm set-app-link com.readmoo.mooreader.v2 always`，並在 Cromite 設定 → 隱私權開啟「Allow forward URL requests to external intents」，即可使用 Email 驗證碼登入。
+- **Magisk App 授權表不彈窗時**：若手動執行 `su` 被拒絕且未彈窗，可用 `adb shell su -c "magisk --sqlite \"INSERT OR REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(<uid>,2,0,1,0)\""` 直接授權。
+
+### 3. 效能調校、無線傳書、音量鍵翻頁、HA 與萌典辭典
+- **翻頁加速（同電壓不升壓）**：執行 `./momobook/scripts/optimize_reading_apps.sh --with-fast --disable-bloat --with-keys --hide-stresstest`（或於 `molauncher` 內建「E-Ink 電子紙與系統調校」介面開啟），可將 CPU 最低頻率設為 `1104 MHz`、GPU 設為 `600 MHz`（仍在 `825 mV` 最低電壓檔，開機延遲 15 秒避開原廠重置），並為閱讀 App 執行 `cmd package compile -m speed -f` 與隱藏常駐 `StressTest`。
+- **無線傳書 & 純文字轉 EPUB**：於 `molauncher` 開啟「無線傳書」，同 Wi-Fi 瀏覽器輸入 `http://閱讀器IP:8080` 與 4 位數 PIN 即可傳書至 `/sdcard/Books` 或貼上文章轉為 EPUB 2（閒置 30 分鐘自動關閉）。
+- **KOReader 繁中字型、排版與萌典辭典**：
+  - 若裝置已安裝 HyRead，可直接複製其內附之 3 套 **SIL OFL 1.1** 開源繁中字型至 KOReader（切勿複製同目錄之商業 `DF*` 華康字型），或使用桌面內建的 `huninn.ttf`／`iansui.ttf`：
+    ```sh
+    adb shell su -c 'mkdir -p /sdcard/koreader/fonts && cd /data/data/com.hyread.reader.v3/files && cp source_han_regular.otf jf-openhuninn-2.1.ttf Iansui-Regular.ttf /sdcard/koreader/fonts/'
+    ```
+  - 建議於 `settings.reader.lua` 設定 `["txt_preformatted"] = 0`（依段落重排 `.txt`）與 `["text_lang_fallback"] = "zh-TW"`（繁中標點置中與避頭尾）；並可用 [moedict2stardict.py](tools/moedict2stardict.py) 將 `g0v/moedict-data` 的 `dict-revised.json.xz` 轉成 StarDict 放至 `/sdcard/koreader/data/dict/moedict/`（僅供個人使用，遵守 CC BY-ND 3.0 TW）。
+- **Home Assistant 與動態待機儀表板／書封**：詳見 [ha/README.md](ha/README.md)；音量鍵翻頁與實驗性關螢幕手勢詳見 [tweaks/keys/README.md](tweaks/keys/README.md) 與 [tweaks/gesture/README.md](tweaks/gesture/README.md)。

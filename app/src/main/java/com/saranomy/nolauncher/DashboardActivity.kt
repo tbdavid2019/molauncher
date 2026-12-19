@@ -102,8 +102,11 @@ class DashboardActivity : ComponentActivity() {
     private val deskWidget by lazy { DeskWidget(this) }
     private val prefs by lazy { getSharedPreferences("dashboard", MODE_PRIVATE) }
     private val themePrefs by lazy { HomeThemePrefs(this) }
+    private val panelPrefs by lazy { DevicePanelPrefs(this) }
     private val rocCalendarRepo by lazy { RocCalendarRepository(this) }
-    private val standbyGalleryRepo by lazy { StandbyGalleryRepository(this) }
+    private val standbyGalleryRepo by lazy {
+        StandbyGalleryRepository(this, panelTypeProvider = { panelPrefs.resolveActivePanel() })
+    }
     private val weatherRepository by lazy { WeatherRepository(this) }
     private val weatherCoordinator by lazy { WeatherCoordinator(weatherRepository, scope) }
     private var now by mutableStateOf(ZonedDateTime.now())
@@ -115,6 +118,12 @@ class DashboardActivity : ComponentActivity() {
     private var chooseWidget by mutableStateOf(false)
     private var showThemeSettings by mutableStateOf(false)
     private var showStandbyGallery by mutableStateOf(false)
+    private var showEinkTuning by mutableStateOf(false)
+    private var showTransferTools by mutableStateOf(false)
+    private var showPanelPrompt by mutableStateOf(false)
+    private var panelOverride by mutableStateOf(PanelOverride.AUTO)
+    private var autoDetectResult by mutableStateOf(PanelDetectionResult(null, ""))
+    private var resolvedPanel by mutableStateOf<PanelType?>(null)
     private var chooseProphetSlots by mutableStateOf(false)
     private var editingProphetToken by mutableStateOf<String?>(null)
     private var favorites by mutableStateOf(emptyList<String>())
@@ -184,15 +193,23 @@ class DashboardActivity : ComponentActivity() {
         prophetSlots = themePrefs.loadProphetSlots()
         prophetUseLineArt = themePrefs.prophetUseLineArt
         prophetQuoteOffset = themePrefs.prophetQuoteOffset
+        panelOverride = panelPrefs.overrideMode
+        autoDetectResult = panelPrefs.detectHardware()
+        resolvedPanel = panelPrefs.resolveActivePanel(autoDetectResult)
         if (savedInstanceState != null) {
             chooseApps = savedInstanceState.getBoolean("dlg_apps", false)
             chooseWidget = savedInstanceState.getBoolean("dlg_widget", false)
             showThemeSettings = savedInstanceState.getBoolean("dlg_theme", false)
             showStandbyGallery = savedInstanceState.getBoolean("dlg_standby", false)
+            showEinkTuning = savedInstanceState.getBoolean("dlg_eink", false)
+            showTransferTools = savedInstanceState.getBoolean("dlg_transfer", false)
+            showPanelPrompt = savedInstanceState.getBoolean("dlg_panel_prompt", false)
             chooseProphetSlots = savedInstanceState.getBoolean("dlg_prophet_slots", false)
             editingProphetToken = savedInstanceState.getString("dlg_edit_token", null)
             pendingProvider = savedInstanceState.getString("pending_provider", null)
                 ?.let { ComponentName.unflattenFromString(it) }
+        } else if (resolvedPanel == null) {
+            showPanelPrompt = true
         }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -200,6 +217,9 @@ class DashboardActivity : ComponentActivity() {
                 chooseWidget = false
                 showThemeSettings = false
                 showStandbyGallery = false
+                showEinkTuning = false
+                showTransferTools = false
+                showPanelPrompt = false
                 chooseProphetSlots = false
                 editingProphetToken = null
             }
@@ -213,6 +233,9 @@ class DashboardActivity : ComponentActivity() {
         outState.putBoolean("dlg_widget", chooseWidget)
         outState.putBoolean("dlg_theme", showThemeSettings)
         outState.putBoolean("dlg_standby", showStandbyGallery)
+        outState.putBoolean("dlg_eink", showEinkTuning)
+        outState.putBoolean("dlg_transfer", showTransferTools)
+        outState.putBoolean("dlg_panel_prompt", showPanelPrompt)
         outState.putBoolean("dlg_prophet_slots", chooseProphetSlots)
         outState.putString("dlg_edit_token", editingProphetToken)
         outState.putString("pending_provider", pendingProvider?.flattenToString())
@@ -309,6 +332,9 @@ class DashboardActivity : ComponentActivity() {
         chooseWidget = false
         showThemeSettings = false
         showStandbyGallery = false
+        showEinkTuning = false
+        showTransferTools = false
+        showPanelPrompt = false
         chooseProphetSlots = false
         editingProphetToken = null
     }
@@ -547,7 +573,7 @@ class DashboardActivity : ComponentActivity() {
             if (today.monthValue >= 10) ensureRocYearLoaded(today.year + 1, force = false)
         }
 
-        LaunchedEffect(fullscreenEnabled, showThemeSettings, showStandbyGallery, chooseApps, chooseWidget, chooseProphetSlots, editingProphetToken) {
+        LaunchedEffect(fullscreenEnabled, showThemeSettings, showStandbyGallery, showEinkTuning, showTransferTools, showPanelPrompt, chooseApps, chooseWidget, chooseProphetSlots, editingProphetToken) {
             applySystemBarsMode(window, window.decorView, fullscreenEnabled)
         }
 
@@ -643,6 +669,7 @@ class DashboardActivity : ComponentActivity() {
             Theme888SettingsDialog(
                 activeTheme = activeTheme,
                 fontChoice = fontChoice,
+                resolvedPanel = resolvedPanel,
                 fullscreenEnabled = fullscreenEnabled,
                 prophetUseLineArt = prophetUseLineArt,
                 prophetSlotCount = slotUiList.size,
@@ -668,6 +695,8 @@ class DashboardActivity : ComponentActivity() {
                     if (now.monthValue >= 10) ensureRocYearLoaded(now.year + 1, force = true)
                 },
                 onOpenStandbyGallery = { showStandbyGallery = true },
+                onOpenEinkTuning = { showEinkTuning = true },
+                onOpenTransferTools = { showTransferTools = true },
                 onOpenAllApps = { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) },
                 onOpenSystemSettings = { openApp("com.android.settings") },
                 onDismiss = { showThemeSettings = false }
@@ -676,8 +705,45 @@ class DashboardActivity : ComponentActivity() {
         if (showStandbyGallery) {
             StandbyGalleryDialog(
                 repository = standbyGalleryRepo,
+                panelType = resolvedPanel,
                 onMessage = ::message,
                 onDismiss = { showStandbyGallery = false }
+            )
+        }
+        if (showEinkTuning) {
+            EinkTuningDialog(
+                apps = apps,
+                panelOverride = panelOverride,
+                resolvedPanel = resolvedPanel,
+                autoDetectResult = autoDetectResult,
+                onSelectPanelOverride = { mode ->
+                    panelOverride = mode
+                    panelPrefs.overrideMode = mode
+                    resolvedPanel = panelPrefs.resolveActivePanel(autoDetectResult)
+                },
+                onRequestManualPanelPrompt = { showPanelPrompt = true },
+                onMessage = ::message,
+                onDismiss = { showEinkTuning = false }
+            )
+        }
+        if (showTransferTools) {
+            WirelessAndHaToolsDialog(
+                panelType = resolvedPanel,
+                onMessage = ::message,
+                onDismiss = { showTransferTools = false }
+            )
+        }
+        if (showPanelPrompt) {
+            PanelTypePromptDialog(
+                detectReason = autoDetectResult.reason,
+                onSelect = { selected ->
+                    panelPrefs.userConfirmedType = selected
+                    panelOverride = PanelOverride.AUTO
+                    panelPrefs.overrideMode = PanelOverride.AUTO
+                    resolvedPanel = selected
+                    showPanelPrompt = false
+                },
+                onDismiss = { showPanelPrompt = false }
             )
         }
         if (chooseProphetSlots) {
@@ -759,7 +825,13 @@ class DashboardActivity : ComponentActivity() {
             )
             HeaderAction("主題") { showThemeSettings = true }
             Box(Modifier.padding(horizontal = 2.dp).width(1.5.dp).height(14.dp).background(InkTheme.Divider))
-            HeaderAction("重新整理") {
+            HeaderAction("全刷") {
+                if (!EinkController.fullRefresh()) {
+                    message("無法觸發全螢幕刷新（非墨案 eink 服務環境）")
+                }
+            }
+            Box(Modifier.padding(horizontal = 2.dp).width(1.5.dp).height(14.dp).background(InkTheme.Divider))
+            HeaderAction("重整") {
                 now = ZonedDateTime.now()
                 refreshDeviceStatus()
                 weatherCoordinator.refreshIfNeeded(force = true)
@@ -767,7 +839,7 @@ class DashboardActivity : ComponentActivity() {
                 ensureRocYearLoaded(now.year, force = true)
             }
             Box(Modifier.padding(horizontal = 2.dp).width(1.5.dp).height(14.dp).background(InkTheme.Divider))
-            HeaderAction("全部 App") { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) }
+            HeaderAction("全部") { startActivity(Intent(this@DashboardActivity, NoLauncher::class.java)) }
         }
     }
 
